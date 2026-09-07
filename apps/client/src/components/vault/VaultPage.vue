@@ -223,6 +223,13 @@ async function handleDelete(id: string) {
   }
 }
 
+function getItemSubtitle(item: VaultItemSummary): string {
+  if (item.title && item.title !== item.serviceName) {
+    return item.preview ? `${item.serviceName} · ${item.preview}` : item.serviceName;
+  }
+  return item.preview || "";
+}
+
 async function handleSaveItem(payload: any, id?: string) {
   isSaving.value = true;
   try {
@@ -241,209 +248,252 @@ async function handleSaveItem(payload: any, id?: string) {
 <template>
   <section class="library-page vault-page">
     <div class="library-surface">
-      <!-- Top Bar Header -->
-      <div class="vault-header">
-        <div class="header-title">
-          <ShieldCheck class="brand-icon" :size="22" />
-          <span>{{ t('vault.title') }}</span>
+      <!-- 顶部工作区工具栏 -->
+      <header class="library-header">
+        <div class="library-header-title">
+          <div class="library-header-icon">
+            <ShieldCheck :size="20" />
+          </div>
+          <div>
+            <h2>{{ t('vault.title') }}</h2>
+            <p>{{ isUnlocked ? t('resourceLibrary.idleHint') : t('vault.setupDesc') }}</p>
+          </div>
         </div>
-        <div class="header-right">
+
+        <div class="library-header-actions">
           <button
             v-if="isUnlocked"
-            class="btn-header-action"
+            type="button"
+            class="library-button"
             :title="t('vault.lock')"
             @click="handleLock"
           >
-            <Lock :size="16" />
+            <Lock :size="14" />
             <span>{{ t('vault.lock') }}</span>
           </button>
-          <span class="library-description">{{ t('resourceLibrary.idleHint') }}</span>
-        </div>
-      </div>
-
-      <p v-if="errorMsg" class="library-error" role="alert">{{ errorMsg }}</p>
-      <!-- 首次初始化 -->
-      <div v-if="checkingStatus" class="auth-box">{{ t('auth.checkingStatus') }}</div>
-      <div v-else-if="!isInitialized && !errorMsg" class="auth-box">
-        <div class="auth-icon-wrapper">
-          <KeyRound :size="36" />
-        </div>
-        <h3>{{ t('vault.setupTitle') }}</h3>
-        <p class="auth-desc">{{ t('vault.setupDesc') }}</p>
-
-        <form class="auth-form" @submit.prevent="handleSetup">
-          <div class="form-group">
-            <label>{{ t('vault.masterPassword') }}</label>
-            <div class="password-input-wrapper">
-              <input
-                v-model="masterPassword"
-                :type="showPassword ? 'text' : 'password'"
-                :placeholder="t('auth.passwordPlaceholder')"
-                required
-              />
-              <button type="button" class="eye-btn" @click="showPassword = !showPassword">
-                <EyeOff v-if="showPassword" :size="16" />
-                <Eye v-else :size="16" />
-              </button>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>{{ t('vault.confirmMasterPassword') }}</label>
-            <div class="password-input-wrapper">
-              <input
-                v-model="confirmMasterPassword"
-                :type="showPassword ? 'text' : 'password'"
-                :placeholder="t('auth.passwordPlaceholder')"
-                required
-              />
-            </div>
-          </div>
-
-          <div v-if="formError" class="error-msg">{{ formError }}</div>
-
-          <button class="btn-primary-block" :disabled="loading" type="submit">
-            {{ t('vault.setupBtn') }}
-          </button>
-        </form>
-      </div>
-
-      <!-- State 2: Locked -->
-      <div v-else-if="isInitialized && !isUnlocked" class="auth-box">
-        <div class="auth-icon-wrapper locked">
-          <Lock :size="36" />
-        </div>
-        <h3>{{ t('vault.unlockTitle') }}</h3>
-        <p class="auth-desc">{{ t('vault.unlockDesc') }}</p>
-
-        <form class="auth-form" @submit.prevent="handleUnlock">
-          <div class="form-group">
-            <label>{{ t('vault.masterPassword') }}</label>
-            <div class="password-input-wrapper">
-              <input
-                v-model="masterPassword"
-                :type="showPassword ? 'text' : 'password'"
-                :placeholder="t('auth.passwordPlaceholder')"
-                autofocus
-                required
-              />
-              <button type="button" class="eye-btn" @click="showPassword = !showPassword">
-                <EyeOff v-if="showPassword" :size="16" />
-                <Eye v-else :size="16" />
-              </button>
-            </div>
-          </div>
-
-          <div v-if="formError" class="error-msg">{{ formError }}</div>
-
-          <button class="btn-primary-block" :disabled="loading" type="submit">
-            <Unlock :size="16" />
-            <span>{{ t('vault.unlock') }}</span>
-          </button>
-
-          <div class="reset-wrapper">
-            <button type="button" class="btn-text-danger" @click="openResetConfirm">
-              忘记密码？注销并清空保险箱
-            </button>
-          </div>
-        </form>
-      </div>
-
-      <!-- State 3: Unlocked Vault List -->
-      <div v-else-if="isUnlocked" class="vault-content">
-        <!-- Search & Control Bar -->
-        <div class="controls-bar">
-          <div class="search-box">
-            <Search :size="16" />
-            <input
-              v-model="searchInput"
-              type="text"
-              :placeholder="t('vault.searchPlaceholder')"
-            />
-          </div>
-          <button class="btn-add" @click="openCreate">
-            <Plus :size="16" />
+          <button
+            v-if="isUnlocked"
+            type="button"
+            class="library-button primary"
+            @click="openCreate"
+          >
+            <Plus :size="15" />
             <span>{{ t('vault.newItem') }}</span>
           </button>
         </div>
+      </header>
 
-        <!-- Filter Categories Tabs -->
-        <div class="category-tabs">
-          <button
-            class="tab-btn"
-            :class="{ active: selectedCategory === 'all' }"
-            @click="selectedCategory = 'all'"
-          >
-            {{ t('vault.categories.all') }}
-          </button>
-          <button
-            class="tab-btn"
-            :class="{ active: selectedCategory === 'ai_provider' }"
-            @click="selectedCategory = 'ai_provider'"
-          >
-            {{ t('vault.categories.ai_provider') }}
-          </button>
-          <button
-            class="tab-btn"
-            :class="{ active: selectedCategory === 'cloud_service' }"
-            @click="selectedCategory = 'cloud_service'"
-          >
-            {{ t('vault.categories.cloud_service') }}
-          </button>
-          <button
-            class="tab-btn"
-            :class="{ active: selectedCategory === 'account_login' }"
-            @click="selectedCategory = 'account_login'"
-          >
-            {{ t('vault.categories.account_login') }}
-          </button>
-          <button
-            class="tab-btn"
-            :class="{ active: selectedCategory === 'custom' }"
-            @click="selectedCategory = 'custom'"
-          >
-            {{ t('vault.categories.custom') }}
-          </button>
-        </div>
+      <p v-if="errorMsg" class="library-error" role="alert">{{ errorMsg }}</p>
 
-        <!-- Items Grid / List -->
-        <div class="library-split" :class="{ 'has-detail': selectedItem || isEditing }">
-        <div class="items-scroll-area library-list">
-          <div v-if="loading && items.length === 0" class="empty-state">
-            <span>{{ t('auth.checkingStatus') }}</span>
+      <!-- 状态 1: 检查中 -->
+      <div v-if="checkingStatus" class="library-empty-workspace">
+        <p>{{ t('auth.checkingStatus') }}</p>
+      </div>
+
+      <!-- 状态 2: 首次初始化密码 -->
+      <div v-else-if="!isInitialized && !errorMsg" class="vault-auth-screen">
+        <div class="vault-auth-card">
+          <div class="vault-auth-glow-icon">
+            <KeyRound :size="32" />
           </div>
+          <h3>{{ t('vault.setupTitle') }}</h3>
+          <p class="vault-auth-desc">{{ t('vault.setupDesc') }}</p>
 
-          <div v-else-if="items.length === 0" class="empty-state">
-            <ShieldCheck :size="48" class="empty-icon" />
-            <p>{{ t('vault.emptyHint') }}</p>
-          </div>
-
-          <div v-else class="vault-list">
-            <article v-for="item in items" :key="item.id" class="vault-list-row" :class="{ selected: selectedId === item.id }">
-              <button class="vault-select" @click="selectItem(item)">
-                <img v-if="item.iconUrl" :src="item.iconUrl" class="vault-list-icon" alt="" />
-                <ShieldCheck v-else :size="22" />
-                <span><strong>{{ item.title || item.serviceName }}</strong><small>{{ item.serviceName }} · {{ t(`vault.types.${item.credentialType}`) }}</small></span>
-              </button>
-              <div class="library-actions">
-                <button v-for="field in quickFields(item)" :key="field.key" class="library-button"
-                  :disabled="Boolean(copyingField)" @click="quickCopy(item, field.key)">
-                  {{ copiedField === `${item.id}:${field.key}` ? t('resourceLibrary.copied') : field.label }}
+          <form class="auth-form" @submit.prevent="handleSetup">
+            <div class="form-group">
+              <label>{{ t('vault.masterPassword') }}</label>
+              <div class="password-input-wrapper">
+                <input
+                  v-model="masterPassword"
+                  :type="showPassword ? 'text' : 'password'"
+                  :placeholder="t('auth.passwordPlaceholder')"
+                  required
+                />
+                <button type="button" class="eye-btn" @click="showPassword = !showPassword">
+                  <EyeOff v-if="showPassword" :size="16" />
+                  <Eye v-else :size="16" />
                 </button>
-                <button v-if="item.credentialType === 'custom'" class="library-button" @click="selectItem(item)">{{ t('resourceLibrary.detail') }}</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>{{ t('vault.confirmMasterPassword') }}</label>
+              <div class="password-input-wrapper">
+                <input
+                  v-model="confirmMasterPassword"
+                  :type="showPassword ? 'text' : 'password'"
+                  :placeholder="t('auth.passwordPlaceholder')"
+                  required
+                />
+              </div>
+            </div>
+
+            <div v-if="formError" class="error-msg">{{ formError }}</div>
+
+            <button class="library-button primary btn-auth-submit" :disabled="loading" type="submit">
+              {{ t('vault.setupBtn') }}
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- 状态 3: 已初始化但锁定 -->
+      <div v-else-if="isInitialized && !isUnlocked" class="vault-auth-screen">
+        <div class="vault-auth-card">
+          <div class="vault-auth-glow-icon locked">
+            <Lock :size="32" />
+          </div>
+          <h3>{{ t('vault.unlockTitle') }}</h3>
+          <p class="vault-auth-desc">{{ t('vault.unlockDesc') }}</p>
+
+          <form class="auth-form" @submit.prevent="handleUnlock">
+            <div class="form-group">
+              <div class="password-input-wrapper">
+                <input
+                  v-model="masterPassword"
+                  :type="showPassword ? 'text' : 'password'"
+                  :placeholder="t('auth.passwordPlaceholder')"
+                  autofocus
+                  required
+                />
+                <button type="button" class="eye-btn" @click="showPassword = !showPassword">
+                  <EyeOff v-if="showPassword" :size="16" />
+                  <Eye v-else :size="16" />
+                </button>
+              </div>
+            </div>
+
+            <div v-if="formError" class="error-msg">{{ formError }}</div>
+
+            <button class="library-button primary btn-auth-submit" :disabled="loading" type="submit">
+              <Unlock :size="16" />
+              <span>{{ t('vault.unlock') }}</span>
+            </button>
+
+            <div class="reset-wrapper">
+              <button type="button" class="btn-text-danger" @click="openResetConfirm">
+                忘记密码？注销并清空保险箱
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- 状态 4: 已解锁（双栏工作区） -->
+      <div v-else-if="isUnlocked" class="library-split" :class="{ 'has-detail': selectedItem || isEditing }">
+        <!-- 左侧边栏：检索与凭据列表 -->
+        <aside class="library-sidebar">
+          <div class="library-filter-panel">
+            <div class="library-search-input-wrap">
+              <Search :size="14" />
+              <input
+                v-model="searchInput"
+                type="text"
+                :placeholder="t('vault.searchPlaceholder')"
+              />
+            </div>
+
+            <div class="library-chips-scroll">
+              <button
+                v-for="cat in (['all', 'ai_provider', 'cloud_service', 'account_login', 'custom'] as const)"
+                :key="cat"
+                type="button"
+                class="library-chip"
+                :class="{ active: selectedCategory === cat }"
+                @click="selectedCategory = cat"
+              >
+                {{ t(`vault.categories.${cat}`) }}
+              </button>
+            </div>
+          </div>
+
+          <div class="library-list">
+            <div v-if="loading && items.length === 0" class="library-empty-workspace">
+              <p>{{ t('auth.checkingStatus') }}</p>
+            </div>
+
+            <div v-else-if="items.length === 0" class="library-empty-workspace">
+              <ShieldCheck :size="36" class="empty-icon" />
+              <p>{{ t('vault.emptyHint') }}</p>
+            </div>
+
+            <article
+              v-else
+              v-for="item in items"
+              :key="item.id"
+              class="library-item-card"
+              :class="{ selected: selectedId === item.id }"
+              @click="selectItem(item)"
+            >
+              <div class="library-item-row-top">
+                <div class="vault-item-title-wrap">
+                  <img v-if="item.iconUrl" :src="item.iconUrl" class="vault-list-icon" alt="" />
+                  <ShieldCheck v-else :size="15" class="vault-list-icon-fallback" />
+                  <span class="library-item-title">{{ item.title || item.serviceName }}</span>
+                </div>
+                <span class="library-tag-pill blue">{{ t(`vault.types.${item.credentialType}`) }}</span>
+              </div>
+              <div v-if="getItemSubtitle(item)" class="library-item-desc">
+                {{ getItemSubtitle(item) }}
+              </div>
+              <div class="library-item-footer">
+                <div class="vault-quick-copy-group" @click.stop>
+                  <button
+                    v-for="field in quickFields(item)"
+                    :key="field.key"
+                    type="button"
+                    class="vault-mini-chip-btn"
+                    :disabled="Boolean(copyingField)"
+                    @click="quickCopy(item, field.key)"
+                  >
+                    <Check v-if="copiedField === `${item.id}:${field.key}`" :size="11" style="color: var(--accent-primary)" />
+                    <Copy v-else :size="11" />
+                    <span>{{ copiedField === `${item.id}:${field.key}` ? t('resourceLibrary.copied') : field.label }}</span>
+                  </button>
+                </div>
               </div>
             </article>
           </div>
-        </div>
-        <aside class="library-detail" :aria-label="t('resourceLibrary.detail')">
-          <button v-if="selectedItem || isEditing" class="library-button detail-back" @click="closeDetail">{{ t('resourceLibrary.back') }}</button>
-          <VaultItemForm v-if="isEditing" :initial-data="editingDetail" :saving="isSaving"
-            @close="closeEditor" @save="handleSaveItem" />
-          <VaultItemDetail v-else-if="selectedItem" :key="selectedItem.id + selectedItem.updatedAt" :item="selectedItem"
-            @edit="openEditor" @delete="handleDelete" @copy-toast="$emit('show-toast', $event)" />
-          <p v-else class="library-placeholder">{{ t('resourceLibrary.selectCredential') }}</p>
         </aside>
-        </div>
+
+        <!-- 右侧工作区：详情/编辑/空状态 -->
+        <main class="library-detail" :aria-label="t('resourceLibrary.detail')">
+          <button v-if="selectedItem || isEditing" class="library-button detail-back" @click="closeDetail">
+            {{ t('resourceLibrary.back') }}
+          </button>
+
+          <!-- 状态 4.1: 编辑/新增 -->
+          <VaultItemForm
+            v-if="isEditing"
+            :initial-data="editingDetail"
+            :saving="isSaving"
+            @close="closeEditor"
+            @save="handleSaveItem"
+          />
+
+          <!-- 状态 4.2: 凭据卡片详情 -->
+          <VaultItemDetail
+            v-else-if="selectedItem"
+            :key="selectedItem.id + selectedItem.updatedAt"
+            :item="selectedItem"
+            @edit="openEditor"
+            @delete="handleDelete"
+            @copy-toast="$emit('show-toast', $event)"
+          />
+
+          <!-- 状态 4.3: 未选中 Empty State -->
+          <div v-else class="library-empty-workspace">
+            <div class="library-empty-glow-icon">
+              <ShieldCheck :size="32" />
+            </div>
+            <h3>{{ t('resourceLibrary.selectCredential') }}</h3>
+            <p>{{ t('resourceLibrary.selectCredentialDesc') }}</p>
+            <button type="button" class="library-button primary" @click="openCreate">
+              <Plus :size="15" />
+              <span>{{ t('vault.newItem') }}</span>
+            </button>
+          </div>
+        </main>
       </div>
     </div>
 
@@ -486,163 +536,82 @@ async function handleSaveItem(payload: any, id?: string) {
 </template>
 
 <style scoped>
-.vault-header {
-  padding: 16px 24px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+.vault-auth-screen {
+  margin: auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  background-color: #1c1c1e;
+  justify-content: center;
+  padding: 40px 20px;
+  width: 100%;
 }
 
-:root.light-theme .vault-header {
-  border-bottom-color: rgba(0, 0, 0, 0.06);
-  background-color: #fbfbfd;
-}
-
-.header-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 18px;
-  font-weight: 600;
-  color: inherit;
-}
-
-.brand-icon {
-  color: #3b82f6;
-}
-
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.btn-header-action {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background-color: #242426;
-  color: #9ca3af;
-  font-size: 13px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-:root.light-theme .btn-header-action {
-  border-color: rgba(0, 0, 0, 0.1);
-  background-color: #f3f4f6;
-  color: #4b5563;
-}
-
-.btn-header-action:hover {
-  background-color: #2c2c2e;
-  color: #ffffff;
-}
-
-:root.light-theme .btn-header-action:hover {
-  background-color: #e5e7eb;
-  color: #111827;
-}
-
-.close-btn {
-  border: none;
-  background: transparent;
-  color: #9ca3af;
-  cursor: pointer;
-  padding: 6px;
-  border-radius: 8px;
-}
-
-:root.light-theme .close-btn {
-  color: #6b7280;
-}
-
-.close-btn:hover {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-}
-
-:root.light-theme .close-btn:hover {
-  background-color: rgba(0, 0, 0, 0.05);
-  color: #111827;
-}
-
-/* Auth Section */
-.auth-box {
-  flex: 1;
+.vault-auth-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 32px 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 32px 32px 10vh 32px; /* 底部增加 padding 整体向上推 */
-  max-width: 380px;
-  margin: 0 auto;
-  width: 100%;
   text-align: center;
+  box-shadow: var(--shadow-md);
 }
 
-.auth-icon-wrapper {
-  width: 68px;
-  height: 68px;
-  border-radius: 20px;
-  background-color: rgba(59, 130, 246, 0.15);
-  color: #3b82f6;
+.vault-auth-glow-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 50%, rgba(10, 132, 255, 0.2), rgba(94, 92, 230, 0.05));
+  border: 1px solid rgba(10, 132, 255, 0.2);
   display: flex;
   align-items: center;
   justify-content: center;
+  color: var(--accent-primary);
   margin-bottom: 16px;
+  box-shadow: 0 8px 24px var(--accent-glow);
 }
 
-.auth-icon-wrapper.locked {
-  background-color: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
+.vault-auth-glow-icon.locked {
+  background: radial-gradient(circle at 50% 50%, rgba(255, 149, 0, 0.2), rgba(255, 69, 58, 0.05));
+  border-color: rgba(255, 149, 0, 0.25);
+  color: #ff9f0a;
+  box-shadow: 0 8px 24px rgba(255, 159, 10, 0.2);
 }
 
-.auth-box h3 {
-  margin: 0 0 8px 0;
-  font-size: 20px;
+.vault-auth-card h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
   font-weight: 600;
-  color: inherit;
+  color: var(--text-primary);
 }
 
-.auth-desc {
+.vault-auth-desc {
+  margin: 0 0 24px;
   font-size: 13px;
-  color: #9ca3af;
-  margin-bottom: 24px;
+  color: var(--text-secondary);
   line-height: 1.5;
-}
-
-:root.light-theme .auth-desc {
-  color: #6b7280;
 }
 
 .auth-form {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
-.auth-form .form-group {
-  text-align: left;
+.form-group {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  text-align: left;
 }
 
-.auth-form label {
-  font-size: 13px;
+.form-group label {
+  font-size: 12.5px;
   font-weight: 500;
-  color: #9ca3af;
-}
-
-:root.light-theme .auth-form label {
-  color: #4b5563;
+  color: var(--text-secondary);
 }
 
 .password-input-wrapper {
@@ -651,397 +620,225 @@ async function handleSaveItem(payload: any, id?: string) {
   align-items: center;
 }
 
-.auth-form input {
-  background-color: #242426;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  padding: 10px 40px 10px 14px; /* 右侧留出眼睛图标的空间 */
-  color: #ffffff;
-  font-size: 14px;
-  outline: none;
+.password-input-wrapper input {
   width: 100%;
+  height: 38px;
+  padding: 0 38px 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  outline: none;
+  transition: all var(--transition-fast);
 }
 
-:root.light-theme .auth-form input {
-  background-color: #f3f4f6;
-  border-color: rgba(0, 0, 0, 0.1);
-  color: #111827;
+:root.light-theme .password-input-wrapper input {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.password-input-wrapper input:focus {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 
 .eye-btn {
   position: absolute;
-  right: 12px;
+  right: 8px;
   background: transparent;
   border: none;
-  color: #9ca3af;
+  color: var(--text-tertiary);
   cursor: pointer;
+  padding: 4px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 4px;
-  border-radius: 4px;
 }
 
 .eye-btn:hover {
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
-:root.light-theme .eye-btn:hover {
-  color: #111827;
+.btn-auth-submit {
+  width: 100%;
+  height: 38px;
+  font-size: 13.5px;
+  gap: 8px;
+}
+
+.error-msg {
+  color: var(--danger);
+  font-size: 12px;
+  text-align: left;
 }
 
 .reset-wrapper {
-  margin-top: 16px;
-  text-align: center;
+  margin-top: 8px;
 }
 
 .btn-text-danger {
   background: transparent;
   border: none;
-  color: #6b7280;
+  color: var(--danger);
   font-size: 12px;
   cursor: pointer;
-  transition: color 0.15s ease;
+  padding: 4px;
+  opacity: 0.8;
+  transition: opacity var(--transition-fast);
 }
 
 .btn-text-danger:hover {
-  color: #ef4444;
+  opacity: 1;
   text-decoration: underline;
 }
 
-/* Reset Modal Styles */
+/* 列表卡片内部视觉元素 */
+.vault-item-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vault-list-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.vault-list-icon-fallback {
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.vault-quick-copy-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vault-mini-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+:root.light-theme .vault-mini-chip-btn {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.vault-mini-chip-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+  border-color: var(--accent-primary);
+}
+
+/* 重置弹窗样式 */
 .reset-modal-overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 1060;
-  background-color: rgba(0, 0, 0, 0.7);
+  background: rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
-}
-
-:root.light-theme .reset-modal-overlay {
-  background-color: rgba(0, 0, 0, 0.4);
+  z-index: 1000;
+  padding: 20px;
 }
 
 .reset-modal-card {
-  background-color: #1c1c1e;
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  border-radius: 12px;
-  width: 100%;
-  max-width: 400px;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.6), 0 0 20px rgba(239, 68, 68, 0.1);
-}
-
-:root.light-theme .reset-modal-card {
-  background-color: #ffffff;
-  border-color: rgba(239, 68, 68, 0.4);
-  box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.2), 0 0 20px rgba(239, 68, 68, 0.1);
+  width: min(440px, 100%);
+  background: var(--bg-panel);
+  border: 1px solid rgba(255, 69, 58, 0.3);
+  border-radius: var(--radius-md);
+  padding: 24px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
 }
 
 .reset-modal-header {
-  padding: 16px 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-
-:root.light-theme .reset-modal-header {
-  border-bottom-color: rgba(0, 0, 0, 0.06);
+  margin-bottom: 16px;
 }
 
 .reset-modal-header h3 {
   margin: 0;
   font-size: 16px;
-  font-weight: 600;
-  color: #ef4444;
+  color: var(--danger);
 }
 
-.reset-modal-body {
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
+.reset-modal-header .close-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
 
 .reset-warning-text {
-  margin: 0 0 16px 0;
-  font-size: 14px;
-  color: #d1d5db;
+  font-size: 13px;
+  color: var(--text-primary);
   line-height: 1.5;
-}
-
-.reset-warning-text strong {
-  color: #ef4444;
-}
-
-:root.light-theme .reset-warning-text {
-  color: #4b5563;
+  margin: 0 0 16px;
 }
 
 .reset-form-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .reset-form-group label {
-  font-size: 13px;
-  color: #9ca3af;
-}
-
-:root.light-theme .reset-form-group label {
-  color: #4b5563;
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .reset-form-group input {
-  background-color: #242426;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  padding: 10px 14px;
-  color: #ffffff;
-  font-size: 14px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 13px;
   outline: none;
-}
-
-:root.light-theme .reset-form-group input {
-  background-color: #f3f4f6;
-  border-color: rgba(0, 0, 0, 0.1);
-  color: #111827;
-}
-
-.reset-form-group input:focus {
-  border-color: #ef4444;
 }
 
 .reset-modal-footer {
-  padding: 16px 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin-top: 20px;
   display: flex;
   justify-content: flex-end;
-  gap: 12px;
-}
-
-:root.light-theme .reset-modal-footer {
-  border-top-color: rgba(0, 0, 0, 0.06);
-}
-
-.btn-danger {
-  background-color: #ef4444;
-  color: #ffffff;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 8px;
-  font-weight: 500;
-  font-size: 14px;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.btn-danger:hover:not(:disabled) {
-  background-color: #dc2626;
-}
-
-.btn-danger:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+  gap: 10px;
 }
 
 .btn-secondary {
-  background-color: #242426;
-  color: #9ca3af;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  padding: 8px 16px;
-  border-radius: 8px;
-  font-size: 14px;
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   cursor: pointer;
+  font-size: 12.5px;
 }
 
-:root.light-theme .btn-secondary {
-  background-color: #f3f4f6;
-  color: #4b5563;
-  border-color: rgba(0, 0, 0, 0.1);
-}
-
-.auth-form input:focus {
-  border-color: #3b82f6;
-}
-
-.error-msg {
-  color: #ef4444;
-  font-size: 13px;
-  text-align: left;
-}
-
-.btn-primary-block {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  background-color: #3b82f6;
-  color: #ffffff;
+.btn-danger {
+  padding: 7px 16px;
+  border-radius: var(--radius-sm);
   border: none;
-  padding: 11px;
-  border-radius: 10px;
-  font-size: 15px;
-  font-weight: 600;
+  background: var(--danger);
+  color: #ffffff;
   cursor: pointer;
-  transition: opacity 0.15s ease;
-  margin-top: 6px;
-}
-
-.btn-primary-block:hover {
-  opacity: 0.9;
-}
-
-/* Vault Content Layout */
-.vault-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.controls-bar {
-  padding: 16px 24px;
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-
-.search-box {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background-color: #242426;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  padding: 8px 14px;
-  color: #9ca3af;
-}
-
-:root.light-theme .search-box {
-  background-color: #f3f4f6;
-  border-color: rgba(0, 0, 0, 0.1);
-  color: #6b7280;
-}
-
-.search-box input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font-size: 14px;
-  outline: none;
-}
-
-.btn-add {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background-color: #3b82f6;
-  color: #ffffff;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 10px;
-  font-size: 14px;
+  font-size: 12.5px;
   font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
 }
-
-.category-tabs {
-  padding: 0 24px 12px 24px;
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-:root.light-theme .category-tabs {
-  border-bottom-color: rgba(0, 0, 0, 0.06);
-}
-
-.tab-btn {
-  background: transparent;
-  border: none;
-  color: #9ca3af;
-  font-size: 13px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-
-:root.light-theme .tab-btn {
-  color: #6b7280;
-}
-
-.tab-btn:hover {
-  background-color: rgba(255, 255, 255, 0.05);
-  color: #ffffff;
-}
-
-:root.light-theme .tab-btn:hover {
-  background-color: rgba(0, 0, 0, 0.05);
-  color: #111827;
-}
-
-.tab-btn.active {
-  background-color: #2c2c2e;
-  color: #ffffff;
-  font-weight: 600;
-}
-
-:root.light-theme .tab-btn.active {
-  background-color: #e5e7eb;
-  color: #111827;
-}
-
-.items-scroll-area {
-  flex: 1;
-  overflow-y: auto;
-  padding: 20px 24px;
-}
-
-.empty-state {
-  height: 100%;
-  min-height: 200px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: #9ca3af;
-  gap: 12px;
-}
-
-:root.light-theme .empty-state {
-  color: #6b7280;
-}
-
-.empty-icon {
-  opacity: 0.3;
-}
-
-.items-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.vault-list-icon { width: 24px; height: 24px; object-fit: contain; border-radius: 5px; }
-.vault-list { display: flex; flex-direction: column; gap: 10px; }
-.vault-list-row { padding: 16px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface); }
-.vault-list-row.selected { border-color: var(--accent-primary); }
-.vault-select { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; background: none; color: var(--text-primary); cursor: pointer; padding: 0 0 14px; }
-.vault-select strong, .vault-select small { display: block; overflow-wrap: anywhere; }
-.vault-select small { color: var(--text-secondary); margin-top: 5px; }
 </style>
-

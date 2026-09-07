@@ -255,6 +255,31 @@ function closeSettings() {
   router.push("/");
 }
 
+function toggleVault() {
+  if (route.name === "vault") {
+    router.push("/");
+  } else {
+    router.push("/vault");
+  }
+}
+
+function toggleAgentRules() {
+  if (route.name === "rules") {
+    router.push("/");
+  } else {
+    router.push("/rules");
+  }
+}
+
+function handleToggleArchived() {
+  if (isLibraryPage.value) {
+    toggleArchivedView();
+    router.push("/");
+  } else {
+    toggleArchivedView();
+  }
+}
+
 function openGuide() {
   window.open("https://github.com/leinatorX/linka", "_blank");
 }
@@ -333,19 +358,14 @@ onUnmounted(() => {
       :selected-category="selectedCategory"
       @change-theme="applyTheme"
       @search="search"
-      @toggle-archived="toggleArchivedView"
+      @toggle-archived="handleToggleArchived"
       @toggle-toolbox="showToolbox = !showToolbox"
-      @open-vault="router.push('/vault')"
-      @open-agent-rules="router.push('/rules')"
+      @open-vault="toggleVault"
+      @open-agent-rules="toggleAgentRules"
       @open-settings="openSettings"
     />
 
     <main class="app-shell" :class="{ 'settings-route': isSettingsPage, 'library-route': isLibraryPage }">
-      <nav v-if="isLibraryPage" class="library-nav" aria-label="Linka">
-        <RouterLink to="/">{{ t('topbar.home') }}</RouterLink>
-        <RouterLink to="/vault">{{ t('vault.title') }}</RouterLink>
-        <RouterLink to="/rules">{{ t('agentRules.title') }}</RouterLink>
-      </nav>
       <RouterView v-if="isLibraryPage" @show-toast="showToast" />
       <BookmarkLibrary
         v-else-if="!isSettingsPage"

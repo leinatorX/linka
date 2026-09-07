@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { Archive, FileCode, LayoutGrid, Moon, Search, ShieldCheck, Sun } from "@lucide/vue";
 import { computed, ref, onMounted, onUnmounted } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
 import type { AuthUser, Category } from "../types";
 import type { ThemeMode } from "../composables/useTheme";
 import { getWeatherSettings, getCurrentWeather } from "../api";
+
+const route = useRoute();
 
 const props = defineProps<{
   showArchived: boolean;
@@ -110,15 +112,23 @@ function handleFilterWheel(event: WheelEvent) {
       </div>
     </RouterLink>
 
-    <!-- 中间：分类导航（iOS分段控制器） -->
-    <nav v-if="!isLibraryPage" class="filter-rail" aria-label="收藏筛选" @wheel="handleFilterWheel">
+    <!-- 中间：分类导航（iOS分段控制器），始终保持显示书签分类 -->
+    <nav class="filter-rail" aria-label="收藏筛选" @wheel="handleFilterWheel">
       <div class="filter-group">
-        <RouterLink class="filter-btn" :class="{ active: !showArchived && selectedCategory === '首页' }" to="/">
+        <RouterLink
+          class="filter-btn"
+          :class="{ active: !isLibraryPage && !showArchived && selectedCategory === '首页' }"
+          to="/"
+        >
           {{ t('topbar.home') }}
         </RouterLink>
-        <RouterLink v-for="category in categories" :key="category.id" class="filter-btn"
-          :class="{ active: !showArchived && selectedCategory === category.name }"
-          :to="{ name: 'category', params: { slug: category.slug } }">
+        <RouterLink
+          v-for="category in categories"
+          :key="category.id"
+          class="filter-btn"
+          :class="{ active: !isLibraryPage && !showArchived && selectedCategory === category.name }"
+          :to="{ name: 'category', params: { slug: category.slug } }"
+        >
           {{ category.name }}
         </RouterLink>
       </div>
@@ -152,15 +162,15 @@ function handleFilterWheel(event: WheelEvent) {
           <LayoutGrid :size="18" />
         </button>
 
-        <button class="top-icon" :title="t('vault.title')" @click="$emit('openVault')">
+        <button class="top-icon" :class="{ active: route.name === 'vault' }" :title="t('vault.title')" @click="$emit('openVault')">
           <ShieldCheck :size="18" />
         </button>
 
-        <button class="top-icon" :title="t('agentRules.title')" @click="$emit('openAgentRules')">
+        <button class="top-icon" :class="{ active: route.name === 'rules' }" :title="t('agentRules.title')" @click="$emit('openAgentRules')">
           <FileCode :size="18" />
         </button>
 
-        <button v-if="!isLibraryPage" class="top-icon" :class="{ active: showArchived }" :title="showArchived ? t('topbar.viewCurrent') : t('topbar.viewArchived')"
+        <button class="top-icon" :class="{ active: showArchived }" :title="showArchived ? t('topbar.viewCurrent') : t('topbar.viewArchived')"
           @click="$emit('toggleArchived')">
           <Archive :size="18" />
         </button>

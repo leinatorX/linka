@@ -354,19 +354,19 @@ function handleSave() {
 
 <style scoped>
 .library-editor { min-width: 0; width: 100%; }
-.editor-card { color: var(--text-primary); background: var(--bg-base); display: flex; flex-direction: column; width: 100%; }
+.editor-card { color: var(--text-primary); background: transparent; display: flex; flex-direction: column; width: 100%; }
 .modal-header {
-  padding: 20px 24px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background-color: #1c1c1e;
+  background: transparent;
 }
 
 :root.light-theme .modal-header {
-  border-bottom-color: rgba(0, 0, 0, 0.06);
-  background-color: #fbfbfd;
+  border-bottom-color: rgba(0, 0, 0, 0.08);
+  background: transparent;
 }
 
 .modal-header h3 {
@@ -385,10 +385,6 @@ function handleSave() {
   border-radius: 6px;
 }
 
-:root.light-theme .close-btn {
-  color: #6b7280;
-}
-
 .close-btn:hover {
   background-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
@@ -400,7 +396,7 @@ function handleSave() {
 }
 
 .modal-body {
-  padding: 24px;
+  padding: 20px 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -531,43 +527,55 @@ function handleSave() {
 }
 
 .modal-footer {
-  padding: 18px 24px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 16px 0 0;
+  border-top: 1px solid var(--border-subtle);
   display: flex;
   justify-content: flex-end;
   gap: 12px;
-  background-color: #1c1c1e;
+  background: transparent;
 }
 
 :root.light-theme .modal-footer {
-  border-top-color: rgba(0, 0, 0, 0.06);
-  background-color: #fbfbfd;
+  border-top-color: rgba(0, 0, 0, 0.08);
+  background: transparent;
 }
 
 .btn-primary {
-  background-color: #3b82f6;
+  background-color: var(--accent-primary);
   color: #ffffff;
   border: none;
-  padding: 10px 22px;
-  border-radius: 8px;
+  padding: 8px 20px;
+  border-radius: var(--radius-sm);
   font-weight: 500;
-  font-size: 14px;
+  font-size: 13.5px;
   cursor: pointer;
+  box-shadow: 0 2px 10px var(--accent-glow);
+  transition: all var(--transition-fast);
+}
+
+.btn-primary:hover {
+  filter: brightness(1.1);
 }
 
 .btn-primary:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
 .btn-secondary {
-  background-color: #242426;
-  color: #9ca3af;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  padding: 10px 22px;
-  border-radius: 8px;
-  font-size: 14px;
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  padding: 8px 18px;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
   cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.btn-secondary:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-primary);
 }
 
 :root.light-theme .btn-secondary {

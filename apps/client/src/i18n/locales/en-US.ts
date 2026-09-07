@@ -10,8 +10,10 @@ export default {
     "copyId": "Copy ID",
     "copySecret": "Copy Secret",
     "emptyField": "This field is empty; nothing copied",
-    "selectRule": "Select a rule to read its full content",
-    "selectCredential": "Select an item for details, or copy directly from the list",
+    "selectRule": "No Rule Selected",
+    "selectRuleDesc": "Select a rule from the list to view details",
+    "selectCredential": "No Credential Selected",
+    "selectCredentialDesc": "Select an item from the list to view details",
     "idleHint": "Locks after 15 minutes of inactivity",
     "discard": "Discard unsaved changes?"
 },

@@ -10,8 +10,10 @@ export default {
     "copyId": "複製 ID",
     "copySecret": "複製 Secret",
     "emptyField": "此欄位為空，未複製",
-    "selectRule": "選擇一條規則，閱讀完整內容",
-    "selectCredential": "選擇一項憑證查看欄位，或直接在列表複製",
+    "selectRule": "未選擇規則",
+    "selectRuleDesc": "從左側列表選擇一條規則查看詳情",
+    "selectCredential": "未選擇憑證",
+    "selectCredentialDesc": "從左側列表選擇一項查看詳情",
     "idleHint": "閒置 15 分鐘自動鎖定",
     "discard": "放棄尚未儲存的編輯？"
 },
