@@ -10,6 +10,7 @@ import { getWeatherSettings, getCurrentWeather } from "../api";
 const props = defineProps<{
   showArchived: boolean;
   isSettingsPage: boolean;
+  isLibraryPage?: boolean;
   currentUser: AuthUser;
   theme: ThemeMode;
   categories: Category[];
@@ -100,17 +101,17 @@ function handleFilterWheel(event: WheelEvent) {
 <template>
   <header class="topbar" v-if="!isSettingsPage">
     <!-- 左侧：品牌图标及名称 -->
-    <a class="brand" href="/" aria-label="Linka 首页">
+    <RouterLink class="brand" to="/" aria-label="Linka 首页">
       <div class="brand-icon">
         <img class="brand-logo" src="/logo.svg" alt="" />
       </div>
       <div class="brand-text">
         <strong>Linka</strong>
       </div>
-    </a>
+    </RouterLink>
 
     <!-- 中间：分类导航（iOS分段控制器） -->
-    <nav class="filter-rail" aria-label="收藏筛选" @wheel="handleFilterWheel">
+    <nav v-if="!isLibraryPage" class="filter-rail" aria-label="收藏筛选" @wheel="handleFilterWheel">
       <div class="filter-group">
         <RouterLink class="filter-btn" :class="{ active: !showArchived && selectedCategory === '首页' }" to="/">
           {{ t('topbar.home') }}
@@ -125,7 +126,7 @@ function handleFilterWheel(event: WheelEvent) {
 
     <!-- 右侧：搜索框及快捷操作 -->
     <div class="topbar-right-controls">
-      <div class="global-search">
+      <div v-if="!isLibraryPage" class="global-search">
         <Search :size="14" />
         <input v-model="searchInput" :placeholder="t('topbar.searchPlaceholder')" @keyup.enter="$emit('search')" />
       </div>
@@ -159,7 +160,7 @@ function handleFilterWheel(event: WheelEvent) {
           <FileCode :size="18" />
         </button>
 
-        <button class="top-icon" :class="{ active: showArchived }" :title="showArchived ? t('topbar.viewCurrent') : t('topbar.viewArchived')"
+        <button v-if="!isLibraryPage" class="top-icon" :class="{ active: showArchived }" :title="showArchived ? t('topbar.viewCurrent') : t('topbar.viewArchived')"
           @click="$emit('toggleArchived')">
           <Archive :size="18" />
         </button>

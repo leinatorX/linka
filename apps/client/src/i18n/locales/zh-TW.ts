@@ -1,4 +1,20 @@
 export default {
+  resourceLibrary: {
+    copyField: "複製 {field}",
+    "back": "返回列表",
+    "detail": "查看詳情",
+    "copied": "已複製",
+    "copyUsername": "複製帳號",
+    "copyPassword": "複製密碼",
+    "copyKey": "複製 Key",
+    "copyId": "複製 ID",
+    "copySecret": "複製 Secret",
+    "emptyField": "此欄位為空，未複製",
+    "selectRule": "選擇一條規則，閱讀完整內容",
+    "selectCredential": "選擇一項憑證查看欄位，或直接在列表複製",
+    "idleHint": "閒置 15 分鐘自動鎖定",
+    "discard": "放棄尚未儲存的編輯？"
+},
   common: {
     save: "儲存",
     cancel: "取消",

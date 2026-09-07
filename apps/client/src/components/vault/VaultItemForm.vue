@@ -126,7 +126,7 @@ function removeCustomField(index: number) {
 function handleSave() {
   if (!serviceName.value.trim()) return;
   
-  const tags: string[] = [];
+  const tags = tagsInput.value.split(/[,，]/).map(tag => tag.trim()).filter(Boolean);
     
   const payload: any = {
     apiKey: apiKey.value || undefined,
@@ -147,7 +147,7 @@ function handleSave() {
   
   const itemData = {
     serviceName: serviceName.value.trim(),
-    title: serviceName.value.trim(),
+    title: title.value.trim() || serviceName.value.trim(),
     category: category.value,
     credentialType: credentialType.value,
     iconUrl: iconUrl.value.trim(),
@@ -160,11 +160,11 @@ function handleSave() {
 </script>
 
 <template>
-  <div class="modal-overlay">
-    <div class="modal-card">
+  <div class="library-editor">
+    <div class="editor-card">
       <div class="modal-header">
         <h3>{{ initialData ? t('vault.editItem') : t('vault.newItem') }}</h3>
-        <button class="close-btn" @click="$emit('close')">
+        <button class="close-btn" :aria-label="t('common.cancel')" :disabled="saving" @click="$emit('close')">
           <X :size="18" />
         </button>
       </div>
@@ -195,7 +195,7 @@ function handleSave() {
           <div class="form-group flex-1">
             <label>{{ t('vault.credentialType') }}</label>
             <select v-model="credentialType">
-              <option v-if="credentialType === 'api_key'" value="api_key">{{ t('vault.types.api_key') }}</option>
+              <option value="api_key">{{ t('vault.types.api_key') }}</option>
               <option value="secret_pair">{{ t('vault.types.secret_pair') }}</option>
               <option value="user_password">{{ t('vault.types.user_password') }}</option>
               <option value="custom">{{ t('vault.types.custom') }}</option>
@@ -208,7 +208,7 @@ function handleSave() {
           <label>{{ t('vault.apiKey') }}</label>
           <input
             v-model="apiKey"
-            type="text"
+            type="password"
             :placeholder="t('vault.apiKeyPlaceholder')"
           />
         </div>
@@ -220,7 +220,7 @@ function handleSave() {
           </div>
           <div class="form-group">
             <label>{{ t('vault.secretKey') }}</label>
-            <input v-model="secretKey" type="text" placeholder="..." />
+            <input v-model="secretKey" type="password" placeholder="..." />
           </div>
         </template>
 
@@ -353,61 +353,8 @@ function handleSave() {
 </template>
 
 <style scoped>
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 10500;
-  background-color: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-:root.light-theme .modal-overlay {
-  background-color: rgba(0, 0, 0, 0.45);
-}
-
-.modal-card {
-  /* 默认暗色模式 100% 实色 */
-  background-color: #161618;
-  color: #f3f4f6;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 16px;
-  width: 100%;
-  max-width: 840px;
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 40px -5px rgba(0, 0, 0, 0.5);
-  overflow: hidden;
-}
-
-/* 4K / 大屏自动放大 */
-@media (min-width: 1800px) {
-  .modal-card {
-    max-width: 1000px;
-  }
-}
-
-/* 小屏几乎全屏 */
-@media (max-width: 768px) {
-  .modal-card {
-    width: 96vw;
-    max-height: 95vh;
-    border-radius: 12px;
-  }
-}
-
-:root.light-theme .modal-card {
-  background-color: #ffffff;
-  color: #111827;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.15);
-}
-
+.library-editor { min-width: 0; width: 100%; }
+.editor-card { color: var(--text-primary); background: var(--bg-base); display: flex; flex-direction: column; width: 100%; }
 .modal-header {
   padding: 20px 24px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);

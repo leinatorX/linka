@@ -1,17 +1,14 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { onBeforeRouteLeave } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { Check, Copy, Download, Edit3, FileCode, Plus, Search, Trash2, X } from "@lucide/vue";
+import { Check, Copy, Download, Edit3, FileCode, Plus, Search, Trash2 } from "@lucide/vue";
 import { useAgentRules } from "../../composables/useAgentRules";
-import AgentRuleEditModal from "./AgentRuleEditModal.vue";
+import AgentRuleForm from "./AgentRuleForm.vue";
 import type { AgentRule, AgentRulePayload } from "../../types";
 
-const props = defineProps<{
-  show: boolean;
-}>();
 
 const emit = defineEmits<{
-  (e: "close"): void;
   (e: "show-toast", msg: string): void;
 }>();
 
@@ -29,37 +26,45 @@ const {
   removeRule
 } = useAgentRules();
 
-const showEditModal = ref(false);
+const isEditing = ref(false);
 const editingRule = ref<AgentRule | null>(null);
 const isSaving = ref(false);
 const copiedRuleId = ref<string | null>(null);
 
-watch(
-  () => props.show,
-  (val) => {
-    if (val) {
-      loadRules();
-    }
-  },
-  { immediate: true }
-);
+const selectedId = ref("");
+const selectedRule = computed(() => rules.value.find(rule => rule.id === selectedId.value));
+onMounted(loadRules);
+watch([selectedCategory, selectedRuleType, searchInput], () => { selectedId.value = ""; });
 
-function openCreateModal() {
-  editingRule.value = null;
-  showEditModal.value = true;
+function closeEditor() {
+  if (!isSaving.value && confirm(t("resourceLibrary.discard"))) isEditing.value = false;
+}
+onBeforeRouteLeave(() => !isEditing.value || confirm(t("resourceLibrary.discard")));
+function selectRule(rule: AgentRule) {
+  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+  isEditing.value = false;
+  selectedId.value = rule.id;
 }
 
-function openEditModal(rule: AgentRule) {
+function openCreate() {
+  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+  editingRule.value = null;
+  isEditing.value = true;
+}
+
+function openEditor(rule: AgentRule) {
+  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+  selectedId.value = rule.id;
   editingRule.value = rule;
-  showEditModal.value = true;
+  isEditing.value = true;
 }
 
 async function handleSaveRule(payload: AgentRulePayload, id?: string) {
   isSaving.value = true;
   try {
     await saveRule(payload, id);
-    showEditModal.value = false;
-    emit("show-toast", t("vault.copySuccess"));
+    isEditing.value = false;
+    emit("show-toast", t("common.success"));
   } catch (e: any) {
     emit("show-toast", e.message || "保存失败");
   } finally {
@@ -118,8 +123,8 @@ function getRuleFilename(rule: AgentRule) {
 </script>
 
 <template>
-  <div v-if="show" class="modal-overlay" @click.self="$emit('close')">
-    <div class="modal-card">
+  <section class="library-page rules-page">
+    <div class="library-surface">
       <!-- Header -->
       <div class="modal-header">
         <div class="header-title">
@@ -133,13 +138,11 @@ function getRuleFilename(rule: AgentRule) {
         </div>
 
         <div class="header-actions">
-          <button type="button" class="btn-add-rule" @click="openCreateModal">
+          <button type="button" class="btn-add-rule" @click="openCreate">
             <Plus :size="16" />
             <span>{{ t('agentRules.newRule') }}</span>
           </button>
-          <button type="button" class="close-btn" @click="$emit('close')">
-            <X :size="18" />
-          </button>
+
         </div>
       </div>
 
@@ -221,7 +224,9 @@ function getRuleFilename(rule: AgentRule) {
       </div>
 
       <!-- Main Body List -->
-      <div class="modal-body">
+      <p v-if="errorMsg" class="library-error" role="alert">{{ errorMsg }}</p>
+      <div class="library-split" :class="{ 'has-detail': selectedRule || isEditing }">
+      <div class="modal-body library-list">
         <div v-if="loading && rules.length === 0" class="empty-state">
           <span>加载中...</span>
         </div>
@@ -232,7 +237,7 @@ function getRuleFilename(rule: AgentRule) {
         </div>
 
         <div v-else class="rules-grid">
-          <div v-for="rule in rules" :key="rule.id" class="rule-card">
+          <div v-for="rule in rules" :key="rule.id" class="rule-card" :class="{ selected: selectedId === rule.id }">
             <div class="card-top">
               <div class="card-header-left">
                 <span class="rule-type-badge" :class="rule.ruleType">
@@ -262,7 +267,7 @@ function getRuleFilename(rule: AgentRule) {
                   type="button"
                   class="action-btn"
                   :title="t('common.edit')"
-                  @click="openEditModal(rule)"
+                  @click="openEditor(rule)"
                 >
                   <Edit3 :size="14" />
                 </button>
@@ -278,13 +283,13 @@ function getRuleFilename(rule: AgentRule) {
             </div>
 
             <div class="card-info">
-              <h4 class="rule-title" :title="rule.title">{{ rule.title }}</h4>
+              <h4 class="rule-title" :title="rule.title"><button class="rule-open" @click="selectRule(rule)">{{ rule.title }}</button></h4>
               <p class="rule-desc" :class="{ 'empty-desc': !rule.description }">
                 {{ rule.description || ' ' }}
               </p>
             </div>
 
-            <div class="code-preview">
+            <div class="code-preview" @click="selectRule(rule)">
               <div class="code-preview-header">
                 <div class="mac-dots">
                   <span class="mac-dot red"></span>
@@ -304,59 +309,30 @@ function getRuleFilename(rule: AgentRule) {
           </div>
         </div>
       </div>
+      <aside class="library-detail" :aria-label="t('resourceLibrary.detail')">
+        <AgentRuleForm v-if="isEditing" :initial-data="editingRule" :saving="isSaving"
+          @close="closeEditor" @save="handleSaveRule" />
+        <template v-else-if="selectedRule">
+          <div class="library-detail-header">
+            <button class="library-button detail-back" @click="selectedId = ''">{{ t('resourceLibrary.back') }}</button>
+            <h2>{{ selectedRule.title }}</h2>
+            <div class="library-actions">
+              <button class="library-button" @click="copyRuleContent(selectedRule)">{{ copiedRuleId === selectedRule.id ? t('resourceLibrary.copied') : t('agentRules.copyContent') }}</button>
+              <button class="library-button" @click="downloadRuleFile(selectedRule)">{{ t('agentRules.downloadFile') }}</button>
+              <button class="library-button" @click="openEditor(selectedRule)">{{ t('common.edit') }}</button>
+            </div>
+          </div>
+          <p v-if="selectedRule.description" class="library-description">{{ selectedRule.description }}</p>
+          <pre class="rule-full-content">{{ selectedRule.content }}</pre>
+        </template>
+        <p v-else class="library-placeholder">{{ t('resourceLibrary.selectRule') }}</p>
+      </aside>
+      </div>
     </div>
-
-    <!-- Edit / Create Modal -->
-    <AgentRuleEditModal
-      v-if="showEditModal"
-      :initial-data="editingRule"
-      :saving="isSaving"
-      @close="showEditModal = false"
-      @save="handleSaveRule"
-    />
-  </div>
+  </section>
 </template>
 
 <style scoped>
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  background-color: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-:root.light-theme .modal-overlay {
-  background-color: rgba(0, 0, 0, 0.45);
-}
-
-.modal-card {
-  background-color: #161618;
-  color: #f3f4f6;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 16px;
-  width: 100%;
-  max-width: 1080px;
-  height: 88vh;
-  max-height: 880px;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 50px -5px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-}
-
-:root.light-theme .modal-card {
-  background-color: #ffffff;
-  color: #111827;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.15);
-}
-
 .modal-header {
   padding: 20px 24px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -567,7 +543,7 @@ function getRuleFilename(rule: AgentRule) {
 
 .rules-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -579,7 +555,7 @@ function getRuleFilename(rule: AgentRule) {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  height: 320px;
+  min-height: 230px;
   position: relative;
   overflow: hidden;
   transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -793,7 +769,7 @@ function getRuleFilename(rule: AgentRule) {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  height: 140px;
+  height: 90px;
   flex-shrink: 0;
 }
 
@@ -890,4 +866,8 @@ function getRuleFilename(rule: AgentRule) {
 .tag-chip:hover {
   background-color: rgba(59, 130, 246, 0.22);
 }
+.rule-open { border: 0; background: none; color: inherit; font: inherit; padding: 0; text-align: left; cursor: pointer; width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.rule-card.selected { border-color: var(--accent-primary); }
+.code-preview { cursor: pointer; }
+.rule-full-content { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 24px; font: 13px/1.8 ui-monospace, monospace; color: var(--text-primary); }
 </style>

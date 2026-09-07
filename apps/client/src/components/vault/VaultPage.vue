@@ -1,18 +1,15 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { onBeforeRouteLeave } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { Eye, EyeOff, KeyRound, Lock, Plus, Search, ShieldCheck, Unlock, X } from "@lucide/vue";
 import { useVault } from "../../composables/useVault";
-import VaultItemCard from "./VaultItemCard.vue";
-import VaultItemEditModal from "./VaultItemEditModal.vue";
-import type { VaultItemDetail } from "../../types";
+import VaultItemDetail from "./VaultItemDetail.vue";
+import VaultItemForm from "./VaultItemForm.vue";
+import type { VaultItemDetail as VaultDetailRecord, VaultItemSummary, VaultPayload } from "../../types";
 
-const props = defineProps<{
-  show: boolean;
-}>();
 
 const emit = defineEmits<{
-  (e: "close"): void;
   (e: "show-toast", msg: string): void;
 }>();
 
@@ -41,44 +38,96 @@ const confirmMasterPassword = ref("");
 const formError = ref("");
 const showPassword = ref(false);
 
-const showEditModal = ref(false);
-const editingDetail = ref<VaultItemDetail | null>(null);
+const isEditing = ref(false);
+const editingDetail = ref<VaultDetailRecord | null>(null);
 const isSaving = ref(false);
 
 const showResetConfirm = ref(false);
 const loginPassword = ref("");
 const resetError = ref("");
 
-let autoCheckInterval: number | undefined;
-
-// 每次弹窗打开时检查状态，关闭时自动锁定
-watch(() => props.show, (newVal) => {
-  if (autoCheckInterval) {
-    window.clearInterval(autoCheckInterval);
-    autoCheckInterval = undefined;
-  }
-  if (newVal) {
-    formError.value = "";
-    masterPassword.value = "";
-    confirmMasterPassword.value = "";
-    checkStatus();
-    // 定时自动同步检查解锁存活状态
-    autoCheckInterval = window.setInterval(() => {
-      if (props.show) {
-        checkStatus();
-      }
-    }, 10000);
-  } else {
-    // 关闭弹窗时自动锁定保险箱，确保下次打开需要重新输入主密码
-    lock();
-  }
-}, { immediate: true });
-
+const selectedId = ref("");
+const selectedItem = computed(() => items.value.find(item => item.id === selectedId.value));
+const copiedField = ref("");
+const copyingField = ref("");
+let pageActive = true;
+let copyTimer: number;
+let selectionVersion = 0;
+const checkingStatus = ref(true);
+onMounted(async () => {
+  await checkStatus();
+  checkingStatus.value = false;
+});
 onUnmounted(() => {
-  if (autoCheckInterval) {
-    window.clearInterval(autoCheckInterval);
+  pageActive = false;
+  selectionVersion++;
+  editingDetail.value = null;
+  window.clearTimeout(copyTimer);
+});
+watch(isUnlocked, (unlocked) => {
+  if (!unlocked) {
+    selectionVersion++;
+    selectedId.value = "";
+    editingDetail.value = null;
+    isEditing.value = false;
+    copiedField.value = "";
   }
 });
+
+function closeEditor() {
+  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+  isEditing.value = false;
+  editingDetail.value = null;
+}
+function closeDetail() {
+  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+  isEditing.value = false;
+  editingDetail.value = null;
+  selectedId.value = "";
+}
+onBeforeRouteLeave(() => !isEditing.value || confirm(t("resourceLibrary.discard")));
+
+function selectItem(item: VaultItemSummary) {
+  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+  selectionVersion++;
+  selectedId.value = item.id;
+  isEditing.value = false;
+  editingDetail.value = null;
+}
+
+function quickFields(item: VaultItemSummary): Array<{ key: keyof VaultPayload; label: string }> {
+  if (item.credentialType === "user_password") return [
+    { key: "username", label: t("resourceLibrary.copyUsername") }, { key: "password", label: t("resourceLibrary.copyPassword") }
+  ];
+  if (item.credentialType === "api_key") return [{ key: "apiKey", label: t("resourceLibrary.copyKey") }];
+  if (item.credentialType === "secret_pair") return [
+    { key: "secretId", label: t("resourceLibrary.copyId") }, { key: "secretKey", label: t("resourceLibrary.copySecret") }
+  ];
+  return [];
+}
+
+async function quickCopy(item: VaultItemSummary, key: keyof VaultPayload) {
+  if (copyingField.value) return;
+  const fieldId = `${item.id}:${key}`;
+  copyingField.value = fieldId;
+  try {
+    // 点击时才请求明文，复制不要求展开或显示密码，也不保留详情缓存。
+    const detail = await fetchDetail(item.id);
+    if (!pageActive || !isUnlocked.value) return;
+    const text = detail.payload[key];
+    if (typeof text !== "string" || !text) throw new Error(t("resourceLibrary.emptyField"));
+    await navigator.clipboard.writeText(text);
+    if (!pageActive || !isUnlocked.value) return;
+    copiedField.value = fieldId;
+    emit("show-toast", t("vault.copySuccess"));
+    window.clearTimeout(copyTimer);
+    copyTimer = window.setTimeout(() => { copiedField.value = ""; }, 2000);
+  } catch (error) {
+    if (pageActive) emit("show-toast", error instanceof Error ? error.message : t("common.error"));
+  } finally {
+    copyingField.value = "";
+  }
+}
 
 async function handleUnlock() {
   if (!masterPassword.value) return;
@@ -143,15 +192,22 @@ async function executeReset() {
   }
 }
 
-function openNewModal() {
+function openCreate() {
+  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+  selectionVersion++;
   editingDetail.value = null;
-  showEditModal.value = true;
+  isEditing.value = true;
 }
 
-async function openEditModal(id: string) {
+async function openEditor(id: string) {
+  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+  const version = ++selectionVersion;
   try {
-    editingDetail.value = await fetchDetail(id);
-    showEditModal.value = true;
+    const detail = await fetchDetail(id);
+    if (!pageActive || version !== selectionVersion || !isUnlocked.value) return;
+    selectedId.value = id;
+    editingDetail.value = detail;
+    isEditing.value = true;
   } catch (e: any) {
     emit("show-toast", e.message || "无法加载凭据数据");
   }
@@ -171,7 +227,8 @@ async function handleSaveItem(payload: any, id?: string) {
   isSaving.value = true;
   try {
     await saveItem(payload, id);
-    showEditModal.value = false;
+    isEditing.value = false;
+    editingDetail.value = null;
     emit("show-toast", t("common.success"));
   } catch (e: any) {
     emit("show-toast", e.message || t("common.error"));
@@ -182,8 +239,8 @@ async function handleSaveItem(payload: any, id?: string) {
 </script>
 
 <template>
-  <div v-if="show" class="modal-overlay">
-    <div class="vault-container-card">
+  <section class="library-page vault-page">
+    <div class="library-surface">
       <!-- Top Bar Header -->
       <div class="vault-header">
         <div class="header-title">
@@ -200,14 +257,14 @@ async function handleSaveItem(payload: any, id?: string) {
             <Lock :size="16" />
             <span>{{ t('vault.lock') }}</span>
           </button>
-          <button class="close-btn" @click="$emit('close')">
-            <X :size="20" />
-          </button>
+          <span class="library-description">{{ t('resourceLibrary.idleHint') }}</span>
         </div>
       </div>
 
-      <!-- State 1: Not Initialized -->
-      <div v-if="!isInitialized" class="auth-box">
+      <p v-if="errorMsg" class="library-error" role="alert">{{ errorMsg }}</p>
+      <!-- 首次初始化 -->
+      <div v-if="checkingStatus" class="auth-box">{{ t('auth.checkingStatus') }}</div>
+      <div v-else-if="!isInitialized && !errorMsg" class="auth-box">
         <div class="auth-icon-wrapper">
           <KeyRound :size="36" />
         </div>
@@ -252,7 +309,7 @@ async function handleSaveItem(payload: any, id?: string) {
       </div>
 
       <!-- State 2: Locked -->
-      <div v-else-if="!isUnlocked" class="auth-box">
+      <div v-else-if="isInitialized && !isUnlocked" class="auth-box">
         <div class="auth-icon-wrapper locked">
           <Lock :size="36" />
         </div>
@@ -293,7 +350,7 @@ async function handleSaveItem(payload: any, id?: string) {
       </div>
 
       <!-- State 3: Unlocked Vault List -->
-      <div v-else class="vault-content">
+      <div v-else-if="isUnlocked" class="vault-content">
         <!-- Search & Control Bar -->
         <div class="controls-bar">
           <div class="search-box">
@@ -304,7 +361,7 @@ async function handleSaveItem(payload: any, id?: string) {
               :placeholder="t('vault.searchPlaceholder')"
             />
           </div>
-          <button class="btn-add" @click="openNewModal">
+          <button class="btn-add" @click="openCreate">
             <Plus :size="16" />
             <span>{{ t('vault.newItem') }}</span>
           </button>
@@ -350,7 +407,8 @@ async function handleSaveItem(payload: any, id?: string) {
         </div>
 
         <!-- Items Grid / List -->
-        <div class="items-scroll-area">
+        <div class="library-split" :class="{ 'has-detail': selectedItem || isEditing }">
+        <div class="items-scroll-area library-list">
           <div v-if="loading && items.length === 0" class="empty-state">
             <span>{{ t('auth.checkingStatus') }}</span>
           </div>
@@ -360,27 +418,33 @@ async function handleSaveItem(payload: any, id?: string) {
             <p>{{ t('vault.emptyHint') }}</p>
           </div>
 
-          <div v-else class="items-grid">
-            <VaultItemCard
-              v-for="item in items"
-              :key="item.id"
-              :item="item"
-              @edit="openEditModal"
-              @delete="handleDelete"
-              @copy-toast="$emit('show-toast', $event)"
-            />
+          <div v-else class="vault-list">
+            <article v-for="item in items" :key="item.id" class="vault-list-row" :class="{ selected: selectedId === item.id }">
+              <button class="vault-select" @click="selectItem(item)">
+                <img v-if="item.iconUrl" :src="item.iconUrl" class="vault-list-icon" alt="" />
+                <ShieldCheck v-else :size="22" />
+                <span><strong>{{ item.title || item.serviceName }}</strong><small>{{ item.serviceName }} · {{ t(`vault.types.${item.credentialType}`) }}</small></span>
+              </button>
+              <div class="library-actions">
+                <button v-for="field in quickFields(item)" :key="field.key" class="library-button"
+                  :disabled="Boolean(copyingField)" @click="quickCopy(item, field.key)">
+                  {{ copiedField === `${item.id}:${field.key}` ? t('resourceLibrary.copied') : field.label }}
+                </button>
+                <button v-if="item.credentialType === 'custom'" class="library-button" @click="selectItem(item)">{{ t('resourceLibrary.detail') }}</button>
+              </div>
+            </article>
           </div>
         </div>
+        <aside class="library-detail" :aria-label="t('resourceLibrary.detail')">
+          <button v-if="selectedItem || isEditing" class="library-button detail-back" @click="closeDetail">{{ t('resourceLibrary.back') }}</button>
+          <VaultItemForm v-if="isEditing" :initial-data="editingDetail" :saving="isSaving"
+            @close="closeEditor" @save="handleSaveItem" />
+          <VaultItemDetail v-else-if="selectedItem" :key="selectedItem.id + selectedItem.updatedAt" :item="selectedItem"
+            @edit="openEditor" @delete="handleDelete" @copy-toast="$emit('show-toast', $event)" />
+          <p v-else class="library-placeholder">{{ t('resourceLibrary.selectCredential') }}</p>
+        </aside>
+        </div>
       </div>
-
-      <!-- Add/Edit Modal Child -->
-      <VaultItemEditModal
-        v-if="showEditModal"
-        :initial-data="editingDetail"
-        :saving="isSaving"
-        @close="showEditModal = false"
-        @save="handleSaveItem"
-      />
     </div>
 
     <!-- 自定义注销确认弹窗 -->
@@ -418,66 +482,10 @@ async function handleSaveItem(payload: any, id?: string) {
         </div>
       </div>
     </div>
-  </div>
+  </section>
 </template>
 
 <style scoped>
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  background-color: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-:root.light-theme .modal-overlay {
-  background-color: rgba(0, 0, 0, 0.45);
-}
-
-.vault-container-card {
-  /* 默认（暗黑模式）实色 100% 不透明 */
-  background-color: #161618;
-  color: #f3f4f6;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 20px;
-  width: min(90vw, 900px);
-  height: min(85vh, 760px);
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.7);
-  overflow: hidden;
-}
-
-/* 明亮模式 100% 实白不透明 */
-:root.light-theme .vault-container-card {
-  background-color: #ffffff;
-  color: #111827;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 20px 45px -10px rgba(0, 0, 0, 0.18);
-}
-
-/* 4K / 大屏 (≥1800px) 自动放大 */
-@media (min-width: 1800px) {
-  .vault-container-card {
-    width: min(70vw, 1200px);
-    height: min(80vh, 900px);
-  }
-}
-
-/* 笔记本小屏 / 平板 (≤768px) 几乎全屏 */
-@media (max-width: 768px) {
-  .vault-container-card {
-    width: 96vw;
-    height: 92vh;
-    border-radius: 12px;
-  }
-}
-
 .vault-header {
   padding: 16px 24px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -1028,5 +1036,12 @@ async function handleSaveItem(payload: any, id?: string) {
   flex-direction: column;
   gap: 12px;
 }
+.vault-list-icon { width: 24px; height: 24px; object-fit: contain; border-radius: 5px; }
+.vault-list { display: flex; flex-direction: column; gap: 10px; }
+.vault-list-row { padding: 16px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface); }
+.vault-list-row.selected { border-color: var(--accent-primary); }
+.vault-select { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; background: none; color: var(--text-primary); cursor: pointer; padding: 0 0 14px; }
+.vault-select strong, .vault-select small { display: block; overflow-wrap: anywhere; }
+.vault-select small { color: var(--text-secondary); margin-top: 5px; }
 </style>
 

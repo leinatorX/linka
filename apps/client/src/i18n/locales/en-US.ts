@@ -1,4 +1,20 @@
 export default {
+  resourceLibrary: {
+    copyField: "Copy {field}",
+    "back": "Back to list",
+    "detail": "View details",
+    "copied": "Copied",
+    "copyUsername": "Copy username",
+    "copyPassword": "Copy password",
+    "copyKey": "Copy Key",
+    "copyId": "Copy ID",
+    "copySecret": "Copy Secret",
+    "emptyField": "This field is empty; nothing copied",
+    "selectRule": "Select a rule to read its full content",
+    "selectCredential": "Select an item for details, or copy directly from the list",
+    "idleHint": "Locks after 15 minutes of inactivity",
+    "discard": "Discard unsaved changes?"
+},
   common: {
     save: "Save",
     cancel: "Cancel",

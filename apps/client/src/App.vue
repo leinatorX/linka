@@ -18,8 +18,9 @@ import DeleteProviderModal from "./components/settings/DeleteProviderModal.vue";
 import EditBookmarkModal from "./components/settings/EditBookmarkModal.vue";
 import SettingsPage from "./components/settings/SettingsPage.vue";
 import ToolboxContainer from "./tools/ToolboxContainer.vue";
-import VaultModal from "./components/vault/VaultModal.vue";
-import AgentRulesModal from "./components/agent-rules/AgentRulesModal.vue";
+import { RouterLink, RouterView } from "vue-router";
+import { useVault, useVaultSession } from "./composables/useVault";
+
 import { useAiSettings } from "./composables/useAiSettings";
 import { useAssistant } from "./composables/useAssistant";
 import { useAuth } from "./composables/useAuth";
@@ -35,8 +36,9 @@ const route = useRoute();
 const router = useRouter();
 const settingsTab = ref<SettingsTab>("account");
 const showToolbox = ref(false);
-const showVault = ref(false);
-const showAgentRules = ref(false);
+const isLibraryPage = computed(() => route.name === "vault" || route.name === "rules");
+const { lock: lockVaultSession } = useVault();
+useVaultSession();
 const isSettingsPage = computed(() => route.path === "/settings");
 
 const { t } = useI18n();
@@ -221,6 +223,7 @@ async function syncBookmarksFromRoute() {
     return;
   }
 
+  if (isLibraryPage.value) return;
   if (isSettingsPage.value) {
     await loadBookmarks({ all: true });
     return;
@@ -267,7 +270,12 @@ async function handleLogin() {
   }
 }
 
+watch(authUser, (user, previous) => {
+  if (!user && previous) void lockVaultSession();
+});
+
 async function handleLogout() {
+  await lockVaultSession();
   await signOut();
   await router.push("/");
 }
@@ -317,6 +325,7 @@ onUnmounted(() => {
     <AppTopbar
       v-model:search-input="searchInput"
       :show-archived="showArchived"
+      :is-library-page="isLibraryPage"
       :is-settings-page="isSettingsPage"
       :current-user="authUser"
       :theme="theme"
@@ -326,14 +335,20 @@ onUnmounted(() => {
       @search="search"
       @toggle-archived="toggleArchivedView"
       @toggle-toolbox="showToolbox = !showToolbox"
-      @open-vault="showVault = true"
-      @open-agent-rules="showAgentRules = true"
+      @open-vault="router.push('/vault')"
+      @open-agent-rules="router.push('/rules')"
       @open-settings="openSettings"
     />
 
-    <main class="app-shell" :class="{ 'settings-route': isSettingsPage }">
+    <main class="app-shell" :class="{ 'settings-route': isSettingsPage, 'library-route': isLibraryPage }">
+      <nav v-if="isLibraryPage" class="library-nav" aria-label="Linka">
+        <RouterLink to="/">{{ t('topbar.home') }}</RouterLink>
+        <RouterLink to="/vault">{{ t('vault.title') }}</RouterLink>
+        <RouterLink to="/rules">{{ t('agentRules.title') }}</RouterLink>
+      </nav>
+      <RouterView v-if="isLibraryPage" @show-toast="showToast" />
       <BookmarkLibrary
-        v-if="!isSettingsPage"
+        v-else-if="!isSettingsPage"
         :bookmarks="visibleBookmarks"
         :categories="categories"
         :selected-category="selectedCategory"
@@ -501,9 +516,9 @@ onUnmounted(() => {
 
   <ToolboxContainer :is-open="showToolbox" @close="showToolbox = false" />
 
-  <VaultModal :show="showVault" @close="showVault = false" @show-toast="showToast" />
 
-  <AgentRulesModal :show="showAgentRules" @close="showAgentRules = false" @show-toast="showToast" />
+
+
 
   <ToastContainer :toasts="toasts" />
 </template>

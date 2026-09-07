@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
-import { Check, ChevronDown, ChevronUp, Copy, Edit3, Eye, EyeOff, Key, Lock, Shield, Trash2, User, ExternalLink } from "@lucide/vue";
+import { Check, Copy, Edit3, Eye, EyeOff, Key, Lock, Shield, Trash2, User } from "@lucide/vue";
 import { useVault } from "../../composables/useVault";
-import type { VaultCredentialType, VaultItemDetail, VaultItemSummary } from "../../types";
+import type { VaultItemDetail, VaultItemSummary } from "../../types";
 
-const { fetchDetail } = useVault();
+const { fetchDetail, isUnlocked } = useVault();
 
 const props = defineProps<{
   item: VaultItemSummary;
@@ -19,7 +19,9 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const isDetailExpanded = ref(false);
+let active = true;
+onUnmounted(() => { active = false; detailData.value = null; });
+onMounted(loadDetail);
 const detailData = ref<VaultItemDetail | null>(null);
 const loadingDetail = ref(false);
 const visibleFields = ref<Record<string, boolean>>({});
@@ -29,26 +31,20 @@ function toggleVisibility(field: string) {
   visibleFields.value[field] = !visibleFields.value[field];
 }
 
-async function toggleExpand() {
-  if (isDetailExpanded.value) {
-    isDetailExpanded.value = false;
-    visibleFields.value = {};
-    return;
-  }
-  
+async function loadDetail() {
   loadingDetail.value = true;
   try {
-    detailData.value = await fetchDetail(props.item.id);
-    isDetailExpanded.value = true;
+    const detail = await fetchDetail(props.item.id);
+    if (active && isUnlocked.value) detailData.value = detail;
   } catch (e: any) {
-    emit("copy-toast", e.message || "获取详情失败");
+    if (active) emit("copy-toast", e.message || "获取详情失败");
   } finally {
     loadingDetail.value = false;
   }
 }
 
 async function copyText(text: string | undefined, fieldName: string, toastMsg: string) {
-  if (!text) return;
+  if (!text || !isUnlocked.value || !active) return;
   try {
     await navigator.clipboard.writeText(text);
     copiedFields.value[fieldName] = true;
@@ -61,31 +57,10 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
   }
 }
 
-async function quickCopyPrimary() {
-  loadingDetail.value = true;
-  try {
-    const detail = await fetchDetail(props.item.id);
-    detailData.value = detail;
-    const p = detail.payload;
-    if (props.item.credentialType === "api_key" && p.apiKey) {
-      await copyText(p.apiKey, "key", t("vault.copySuccess"));
-    } else if (props.item.credentialType === "secret_pair" && p.secretKey) {
-      await copyText(p.secretKey, "secretKey", t("vault.copySuccess"));
-    } else if (props.item.credentialType === "user_password" && p.password) {
-      await copyText(p.password, "password", t("vault.copySuccess"));
-    } else if (p.apiKey) {
-      await copyText(p.apiKey, "key", t("vault.copySuccess"));
-    }
-  } catch (e: any) {
-    emit("copy-toast", e.message || "复制失败");
-  } finally {
-    loadingDetail.value = false;
-  }
-}
 </script>
 
 <template>
-  <div class="vault-card" :class="{ expanded: isDetailExpanded }">
+  <div class="vault-card expanded">
     <div class="card-header">
       <div class="service-info">
         <div class="service-icon">
@@ -107,14 +82,6 @@ async function quickCopyPrimary() {
       <div class="card-actions">
         <button
           class="btn-icon-action"
-          :title="isDetailExpanded ? t('common.cancel') : t('common.edit')"
-          @click="toggleExpand"
-        >
-          <ChevronUp v-if="isDetailExpanded" :size="16" />
-          <ChevronDown v-else :size="16" />
-        </button>
-        <button
-          class="btn-icon-action"
           :title="t('common.edit')"
           @click="$emit('edit', item.id)"
         >
@@ -130,13 +97,9 @@ async function quickCopyPrimary() {
       </div>
     </div>
 
-    <!-- Preview line -->
-    <div v-if="!isDetailExpanded" class="card-preview">
-      <span class="preview-text">{{ item.preview || "••••••••••••" }}</span>
-    </div>
-
-    <!-- Expanded Detail Payload -->
-    <div v-else-if="detailData" class="card-body">
+    <p v-if="loadingDetail">{{ t('auth.checkingStatus') }}</p>
+    <!-- 明文仅在当前详情组件存活期间保留 -->
+    <div v-if="detailData" class="card-body">
       <!-- Single API Key -->
       <div v-if="detailData.payload.apiKey" class="field-row">
         <label>{{ t('vault.apiKey') }}:</label>
@@ -162,7 +125,7 @@ async function quickCopyPrimary() {
           <label>{{ t('vault.secretId') }}:</label>
           <div class="secret-box">
             <input type="text" readonly :value="detailData.payload.secretId" />
-            <button class="icon-btn" @click="copyText(detailData.payload.secretId, 'secretId', t('vault.copySuccess'))">
+            <button class="icon-btn" :title="t('resourceLibrary.copyId')" @click="copyText(detailData.payload.secretId, 'secretId', t('vault.copySuccess'))">
               <Check v-if="copiedFields['secretId']" :size="14" class="icon-success" />
               <Copy v-else :size="14" />
             </button>
@@ -180,7 +143,7 @@ async function quickCopyPrimary() {
               <EyeOff v-if="visibleFields['secretKey']" :size="14" />
               <Eye v-else :size="14" />
             </button>
-            <button class="icon-btn" @click="copyText(detailData.payload.secretKey, 'secretKey', t('vault.copySuccess'))">
+            <button class="icon-btn" :title="t('resourceLibrary.copySecret')" @click="copyText(detailData.payload.secretKey, 'secretKey', t('vault.copySuccess'))">
               <Check v-if="copiedFields['secretKey']" :size="14" class="icon-success" />
               <Copy v-else :size="14" />
             </button>
@@ -193,7 +156,7 @@ async function quickCopyPrimary() {
           <label>{{ t('vault.username') }}:</label>
           <div class="secret-box">
             <input type="text" readonly :value="detailData.payload.username" />
-            <button class="icon-btn" @click="copyText(detailData.payload.username, 'username', t('vault.copySuccess'))">
+            <button class="icon-btn" :title="t('resourceLibrary.copyUsername')" @click="copyText(detailData.payload.username, 'username', t('vault.copySuccess'))">
               <Check v-if="copiedFields['username']" :size="14" class="icon-success" />
               <Copy v-else :size="14" />
             </button>
@@ -211,7 +174,7 @@ async function quickCopyPrimary() {
               <EyeOff v-if="visibleFields['password']" :size="14" />
               <Eye v-else :size="14" />
             </button>
-            <button class="icon-btn" @click="copyText(detailData.payload.password, 'password', t('vault.copySuccess'))">
+            <button class="icon-btn" :title="t('resourceLibrary.copyPassword')" @click="copyText(detailData.payload.password, 'password', t('vault.copySuccess'))">
               <Check v-if="copiedFields['password']" :size="14" class="icon-success" />
               <Copy v-else :size="14" />
             </button>
@@ -240,7 +203,7 @@ async function quickCopyPrimary() {
         <div class="secret-box">
           <template v-if="cf.type === 'text'">
             <input type="text" readonly :value="cf.value" />
-            <button class="icon-btn" @click="copyText(cf.value, 'cf_' + idx, t('vault.copySuccess'))">
+            <button class="icon-btn" :title="t('resourceLibrary.copyField', { field: cf.key })" @click="copyText(cf.value, 'cf_' + idx, t('vault.copySuccess'))">
               <Check v-if="copiedFields['cf_' + idx]" :size="14" class="icon-success" />
               <Copy v-else :size="14" />
             </button>
@@ -251,7 +214,7 @@ async function quickCopyPrimary() {
               <EyeOff v-if="visibleFields['cf_' + idx]" :size="14" />
               <Eye v-else :size="14" />
             </button>
-            <button class="icon-btn" @click="copyText(cf.value, 'cf_' + idx, t('vault.copySuccess'))">
+            <button class="icon-btn" :title="t('resourceLibrary.copyField', { field: cf.key })" @click="copyText(cf.value, 'cf_' + idx, t('vault.copySuccess'))">
               <Check v-if="copiedFields['cf_' + idx]" :size="14" class="icon-success" />
               <Copy v-else :size="14" />
             </button>

@@ -75,11 +75,11 @@ function handleSave() {
 </script>
 
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div class="modal-card">
+  <div class="library-editor">
+    <div class="editor-card">
       <div class="modal-header">
         <h3>{{ initialData ? t('agentRules.editRule') : t('agentRules.newRule') }}</h3>
-        <button type="button" class="close-btn" @click="$emit('close')">
+        <button type="button" class="close-btn" :aria-label="t('common.cancel')" :disabled="saving" @click="$emit('close')">
           <X :size="18" />
         </button>
       </div>
@@ -165,44 +165,8 @@ function handleSave() {
 </template>
 
 <style scoped>
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 10500;
-  background-color: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-:root.light-theme .modal-overlay {
-  background-color: rgba(0, 0, 0, 0.45);
-}
-
-.modal-card {
-  background-color: #161618;
-  color: #f3f4f6;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 16px;
-  width: 100%;
-  max-width: 860px;
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 40px -5px rgba(0, 0, 0, 0.5);
-  overflow: hidden;
-}
-
-:root.light-theme .modal-card {
-  background-color: #ffffff;
-  color: #111827;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.15);
-}
-
+.library-editor { min-width: 0; width: 100%; }
+.editor-card { color: var(--text-primary); background: var(--bg-base); display: flex; flex-direction: column; width: 100%; }
 .modal-header {
   padding: 18px 24px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
