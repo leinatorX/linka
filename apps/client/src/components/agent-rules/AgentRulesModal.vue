@@ -247,8 +247,8 @@ function getRuleFilename(rule: AgentRule) {
                   :title="t('agentRules.copyContent')"
                   @click="copyRuleContent(rule)"
                 >
-                  <Check v-if="copiedRuleId === rule.id" :size="15" class="icon-success" />
-                  <Copy v-else :size="15" />
+                  <Check v-if="copiedRuleId === rule.id" :size="14" class="icon-success" />
+                  <Copy v-else :size="14" />
                 </button>
                 <button
                   type="button"
@@ -256,7 +256,7 @@ function getRuleFilename(rule: AgentRule) {
                   :title="t('agentRules.downloadFile')"
                   @click="downloadRuleFile(rule)"
                 >
-                  <Download :size="15" />
+                  <Download :size="14" />
                 </button>
                 <button
                   type="button"
@@ -264,7 +264,7 @@ function getRuleFilename(rule: AgentRule) {
                   :title="t('common.edit')"
                   @click="openEditModal(rule)"
                 >
-                  <Edit3 :size="15" />
+                  <Edit3 :size="14" />
                 </button>
                 <button
                   type="button"
@@ -272,21 +272,34 @@ function getRuleFilename(rule: AgentRule) {
                   :title="t('common.delete')"
                   @click="handleDeleteRule(rule)"
                 >
-                  <Trash2 :size="15" />
+                  <Trash2 :size="14" />
                 </button>
               </div>
             </div>
 
-            <h4 class="rule-title">{{ rule.title }}</h4>
-
-            <p v-if="rule.description" class="rule-desc">{{ rule.description }}</p>
-
-            <div class="code-preview">
-              <pre><code>{{ rule.content.slice(0, 160) || "（无内容）" }}{{ rule.content.length > 160 ? '...' : '' }}</code></pre>
+            <div class="card-info">
+              <h4 class="rule-title" :title="rule.title">{{ rule.title }}</h4>
+              <p class="rule-desc" :class="{ 'empty-desc': !rule.description }">
+                {{ rule.description || ' ' }}
+              </p>
             </div>
 
-            <div v-if="rule.tags && rule.tags.length > 0" class="tags-row">
-              <span v-for="tag in rule.tags" :key="tag" class="tag-chip">#{{ tag }}</span>
+            <div class="code-preview">
+              <div class="code-preview-header">
+                <div class="mac-dots">
+                  <span class="mac-dot red"></span>
+                  <span class="mac-dot yellow"></span>
+                  <span class="mac-dot green"></span>
+                </div>
+                <span class="preview-filename">{{ getRuleFilename(rule) }}</span>
+              </div>
+              <pre><code>{{ rule.content.slice(0, 200) || "（无内容）" }}{{ rule.content.length > 200 ? '...' : '' }}</code></pre>
+            </div>
+
+            <div class="card-footer">
+              <div v-if="rule.tags && rule.tags.length > 0" class="tags-row">
+                <span v-for="tag in rule.tags" :key="tag" class="tag-chip">#{{ tag }}</span>
+              </div>
             </div>
           </div>
         </div>
@@ -555,28 +568,53 @@ function getRuleFilename(rule: AgentRule) {
 .rules-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
+  gap: 20px;
 }
 
 .rule-card {
-  background-color: #242426;
+  background: linear-gradient(145deg, #202024 0%, #17171a 100%);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  padding: 16px;
+  border-radius: 14px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  transition: all 0.2s ease;
+  gap: 12px;
+  height: 320px;
+  position: relative;
+  overflow: hidden;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+}
+
+.rule-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0));
+  opacity: 0.6;
 }
 
 :root.light-theme .rule-card {
-  background-color: #f9f9fb;
-  border-color: rgba(0, 0, 0, 0.06);
+  background: linear-gradient(145deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+}
+
+:root.light-theme .rule-card::before {
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0));
 }
 
 .rule-card:hover {
+  transform: translateY(-3px);
   border-color: rgba(59, 130, 246, 0.4);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 12px 30px -4px rgba(0, 0, 0, 0.45), 0 0 20px rgba(59, 130, 246, 0.12);
+}
+
+:root.light-theme .rule-card:hover {
+  box-shadow: 0 12px 28px -4px rgba(0, 0, 0, 0.1), 0 0 16px rgba(59, 130, 246, 0.08);
 }
 
 .card-top {
@@ -589,55 +627,91 @@ function getRuleFilename(rule: AgentRule) {
 .card-header-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .rule-type-badge {
   font-size: 11px;
   font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 6px;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
+  border-radius: 20px;
   background-color: rgba(59, 130, 246, 0.15);
-  color: #3b82f6;
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.1);
 }
 
 .rule-type-badge.cursorrules {
   background-color: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.3);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.1);
 }
 
 .rule-type-badge.claude_md {
   background-color: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.3);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.1);
 }
 
 .rule-type-badge.windsurfrules {
   background-color: rgba(139, 92, 246, 0.15);
-  color: #8b5cf6;
+  color: #a78bfa;
+  border-color: rgba(139, 92, 246, 0.3);
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.1);
+}
+
+.rule-type-badge.prompt {
+  background-color: rgba(236, 72, 153, 0.15);
+  color: #f472b6;
+  border-color: rgba(236, 72, 153, 0.3);
+  box-shadow: 0 0 8px rgba(236, 72, 153, 0.1);
+}
+
+.rule-type-badge.custom {
+  background-color: rgba(6, 182, 212, 0.15);
+  color: #22d3ee;
+  border-color: rgba(6, 182, 212, 0.3);
+  box-shadow: 0 0 8px rgba(6, 182, 212, 0.1);
 }
 
 .category-badge {
   font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 4px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
   background-color: rgba(255, 255, 255, 0.06);
   color: #9ca3af;
+  border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 :root.light-theme .category-badge {
-  background-color: rgba(0, 0, 0, 0.05);
-  color: #6b7280;
+  background-color: rgba(0, 0, 0, 0.04);
+  color: #64748b;
+  border-color: rgba(0, 0, 0, 0.05);
 }
 
 .card-actions {
   display: flex;
   align-items: center;
   gap: 2px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 2px;
+  border-radius: 8px;
+}
+
+:root.light-theme .card-actions {
+  background: rgba(0, 0, 0, 0.03);
+  border-color: rgba(0, 0, 0, 0.06);
 }
 
 .action-btn {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 6px;
   border: none;
   background: transparent;
@@ -650,22 +724,30 @@ function getRuleFilename(rule: AgentRule) {
 }
 
 .action-btn:hover {
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.12);
   color: #ffffff;
+  transform: scale(1.05);
 }
 
 :root.light-theme .action-btn:hover {
-  background-color: rgba(0, 0, 0, 0.06);
-  color: #111827;
+  background-color: rgba(0, 0, 0, 0.08);
+  color: #0f172a;
 }
 
 .action-btn.danger:hover {
-  background-color: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  background-color: rgba(239, 68, 68, 0.2);
+  color: #f87171;
 }
 
 .icon-success {
   color: #10b981;
+}
+
+.card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 48px;
 }
 
 .rule-title {
@@ -673,10 +755,15 @@ function getRuleFilename(rule: AgentRule) {
   font-size: 15px;
   font-weight: 600;
   color: #f3f4f6;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 :root.light-theme .rule-title {
-  color: #111827;
+  color: #0f172a;
 }
 
 .rule-desc {
@@ -684,40 +771,123 @@ function getRuleFilename(rule: AgentRule) {
   font-size: 12px;
   color: #9ca3af;
   line-height: 1.4;
-}
-
-.code-preview {
-  background-color: #1a1a1c;
-  border-radius: 6px;
-  padding: 8px 10px;
-  font-family: ui-monospace, monospace;
-  font-size: 11px;
-  color: #d1d5db;
+  min-height: 17px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
+.rule-desc.empty-desc {
+  visibility: hidden;
+}
+
+:root.light-theme .rule-desc {
+  color: #64748b;
+}
+
+.code-preview {
+  background-color: #111113;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  height: 140px;
+  flex-shrink: 0;
+}
+
 :root.light-theme .code-preview {
-  background-color: #f1f5f9;
-  color: #334155;
+  background-color: #0f172a;
+  border-color: rgba(0, 0, 0, 0.15);
+}
+
+.code-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background-color: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.mac-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mac-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.mac-dot.red {
+  background-color: #ff5f56;
+}
+
+.mac-dot.yellow {
+  background-color: #ffbd2e;
+}
+
+.mac-dot.green {
+  background-color: #27c93f;
+}
+
+.preview-filename {
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #6b7280;
 }
 
 .code-preview pre {
   margin: 0;
+  padding: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #cbd5e1;
   white-space: pre-wrap;
   word-break: break-all;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.code-preview pre::-webkit-scrollbar {
+  width: 4px;
+}
+
+.code-preview pre::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 2px;
+}
+
+.card-footer {
+  margin-top: auto;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
 }
 
 .tags-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
 }
 
 .tag-chip {
   font-size: 11px;
-  color: #3b82f6;
-  background-color: rgba(59, 130, 246, 0.1);
-  padding: 2px 6px;
-  border-radius: 4px;
+  font-weight: 500;
+  color: #60a5fa;
+  background-color: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  padding: 2px 8px;
+  border-radius: 6px;
+  transition: all 0.15s ease;
+}
+
+.tag-chip:hover {
+  background-color: rgba(59, 130, 246, 0.22);
 }
 </style>
