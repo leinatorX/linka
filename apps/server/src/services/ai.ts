@@ -876,7 +876,7 @@ export async function* streamAssistantReply(options: {
 
       const result = await executeAssistantToolPlan(toolCall, options.message, {
         activeCategory: options.activeCategory,
-        history: options.history as any
+        history: options.history
       });
 
       if (result) {

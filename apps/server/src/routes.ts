@@ -1229,6 +1229,8 @@ export async function registerRoutes(app: FastifyInstance) {
       return;
     }
 
+    let changed = false;
+    let categoriesChanged = false;
     try {
       writeSse(reply.raw, "status", { text: "正在思考与生成回答..." });
       const activeConfig = getActiveAiConfig(model);
@@ -1237,7 +1239,7 @@ export async function registerRoutes(app: FastifyInstance) {
         : getAssistantNativeOpenAiTools({ webSearchEnabled: isSearchEnabled() });
 
       let fullText = "";
-      let executedNativeTool = false;
+      let lastToolResult: Awaited<ReturnType<typeof executeAssistantToolPlan>> = null;
 
       for await (const chunk of streamAssistantReply({
         message: effectiveMessage,
@@ -1247,7 +1249,8 @@ export async function registerRoutes(app: FastifyInstance) {
         model,
         effort,
         webContext,
-        tools: nativeTools
+        tools: nativeTools,
+        activeCategory: toolContext.activeCategory
       })) {
         if (chunk.type === "reasoning") {
           writeSse(reply.raw, "reasoning", { text: chunk.text });
@@ -1258,21 +1261,17 @@ export async function registerRoutes(app: FastifyInstance) {
           const nativePlan = chunk.toolCall;
           if (nativePlan && nativePlan.tool !== "none") {
             writeSse(reply.raw, "status", { text: `正在执行操作 [${nativePlan.tool}]...` });
-            const toolResult = await executeAssistantToolPlan(nativePlan, effectiveMessage, toolContext);
-            if (toolResult) {
-              executedNativeTool = true;
-              if (toolResult.type === "web_context") {
-                webContext = (webContext ? webContext + "\n" : "") + toolResult.message;
-              } else {
-                const text = await renderAssistantToolMessage(effectiveMessage, toolResult);
-                addAssistantMessage(conversation.id, "assistant", text);
-                await refreshConversationTitle(text);
-                writeSse(reply.raw, "delta", { text });
-                writeSse(reply.raw, "done", { ...toolResult, message: text, conversation });
-                reply.raw.end();
-                return;
-              }
-            }
+          }
+          continue;
+        }
+
+        // 工具只在服务层执行；路由汇总结果，确保一轮仅落库和结束一次。
+        if (chunk.type === "tool_result") {
+          lastToolResult = chunk.result;
+          changed ||= Boolean(chunk.result.changed || chunk.result.type === "bookmark_saved");
+          categoriesChanged ||= Boolean(chunk.result.categoriesChanged);
+          if (chunk.result.type === "web_context") {
+            webContext = (webContext ? webContext + "\n" : "") + chunk.result.message;
           }
           continue;
         }
@@ -1283,17 +1282,20 @@ export async function registerRoutes(app: FastifyInstance) {
         }
       }
 
-      if (!executedNativeTool) {
-        const finalText = fullText.trim() || "我暂时没有生成有效回复。";
-        addAssistantMessage(conversation.id, "assistant", finalText);
-        await refreshConversationTitle(finalText);
-        writeSse(reply.raw, "done", {
-          type: "message",
-          message: finalText,
-          results: results.length ? results : undefined,
-          conversation
-        });
-      }
+      const finalText = lastToolResult?.type === "confirmation_request"
+        ? lastToolResult.message
+        : fullText.trim() || lastToolResult?.message || "我暂时没有生成有效回复。";
+      addAssistantMessage(conversation.id, "assistant", finalText);
+      await refreshConversationTitle(finalText);
+      writeSse(reply.raw, "done", {
+        ...lastToolResult,
+        type: lastToolResult?.type === "confirmation_request" ? "confirmation_request" : "message",
+        message: finalText,
+        changed,
+        categoriesChanged,
+        results: lastToolResult?.results ?? (results.length ? results : undefined),
+        conversation
+      });
     } catch (error) {
       request.log.error({ error }, "assistant stream failed");
       const text = webContext
@@ -1303,6 +1305,8 @@ export async function registerRoutes(app: FastifyInstance) {
       writeSse(reply.raw, "delta", { text });
       writeSse(reply.raw, "done", {
         type: "message",
+        changed,
+        categoriesChanged,
         message: text,
         conversation
       });
