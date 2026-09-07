@@ -223,6 +223,19 @@ async function handleDelete(id: string) {
   }
 }
 
+function handleChipsWheel(event: WheelEvent) {
+  const container = event.currentTarget as HTMLElement | null;
+  if (!container || container.scrollWidth <= container.clientWidth) return;
+
+  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+  const maxScrollLeft = container.scrollWidth - container.clientWidth;
+  const nextScrollLeft = Math.min(maxScrollLeft, Math.max(0, container.scrollLeft + delta));
+  if (nextScrollLeft === container.scrollLeft) return;
+
+  event.preventDefault();
+  container.scrollLeft = nextScrollLeft;
+}
+
 function getItemSubtitle(item: VaultItemSummary): string {
   if (item.title && item.title !== item.serviceName) {
     return item.preview ? `${item.serviceName} · ${item.preview}` : item.serviceName;
@@ -393,7 +406,7 @@ async function handleSaveItem(payload: any, id?: string) {
               />
             </div>
 
-            <div class="library-chips-scroll">
+            <div class="library-chips-scroll" @wheel="handleChipsWheel">
               <button
                 v-for="cat in (['all', 'ai_provider', 'cloud_service', 'account_login', 'custom'] as const)"
                 :key="cat"

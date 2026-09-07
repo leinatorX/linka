@@ -106,6 +106,19 @@ function downloadRuleFile(rule: AgentRule) {
   document.body.removeChild(link);
 }
 
+function handleChipsWheel(event: WheelEvent) {
+  const container = event.currentTarget as HTMLElement | null;
+  if (!container || container.scrollWidth <= container.clientWidth) return;
+
+  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+  const maxScrollLeft = container.scrollWidth - container.clientWidth;
+  const nextScrollLeft = Math.min(maxScrollLeft, Math.max(0, container.scrollLeft + delta));
+  if (nextScrollLeft === container.scrollLeft) return;
+
+  event.preventDefault();
+  container.scrollLeft = nextScrollLeft;
+}
+
 function getRuleFilename(rule: AgentRule) {
   switch (rule.ruleType) {
     case "agents_md":
@@ -161,7 +174,7 @@ function getRuleFilename(rule: AgentRule) {
               />
             </div>
 
-            <div class="library-chips-scroll">
+            <div class="library-chips-scroll" @wheel="handleChipsWheel">
               <button
                 v-for="cat in (['all', 'general', 'frontend', 'backend', 'fullstack', 'devops'] as const)"
                 :key="cat"

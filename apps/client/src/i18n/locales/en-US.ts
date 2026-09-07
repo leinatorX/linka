@@ -373,9 +373,9 @@ export default {
     categories: {
       all: "All",
       ai_provider: "API Key",
-      cloud_service: "Cloud Secret Pair",
-      account_login: "Account Login",
-      custom: "Custom Credential"
+      cloud_service: "Cloud Key",
+      account_login: "Account",
+      custom: "Custom"
     },
     types: {
       api_key: "Single API Key",

@@ -373,9 +373,9 @@ export default {
     categories: {
       all: "全部",
       ai_provider: "API Key",
-      cloud_service: "云服务双钥 (Secret)",
+      cloud_service: "云服务密钥",
       account_login: "账号密码",
-      custom: "自定义凭据"
+      custom: "自定义"
     },
     types: {
       api_key: "单 API Key",
@@ -440,11 +440,11 @@ export default {
     tagsPlaceholder: "Vue3, TypeScript, Tailwind",
     categories: {
       all: "全部",
-      general: "通用规范",
-      frontend: "前端规范",
-      backend: "后端规范",
-      fullstack: "全栈规范",
-      devops: "DevOps"
+      general: "通用",
+      frontend: "前端",
+      backend: "后端",
+      fullstack: "全栈",
+      devops: "运维"
     },
     types: {
       all: "全部类型",

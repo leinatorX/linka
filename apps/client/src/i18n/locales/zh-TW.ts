@@ -372,10 +372,10 @@ export default {
     searchPlaceholder: "搜尋服務商、標題或標籤...",
     categories: {
       all: "全部",
-      ai_provider: "AI 大模型 Key",
-      cloud_service: "雲服務雙鑰 (Secret)",
+      ai_provider: "API Key",
+      cloud_service: "雲端密鑰",
       account_login: "帳號密碼",
-      custom: "自訂憑據"
+      custom: "自訂"
     },
     types: {
       api_key: "單 API Key",
@@ -440,11 +440,11 @@ export default {
     tagsPlaceholder: "Vue3, TypeScript, Tailwind",
     categories: {
       all: "全部",
-      general: "通用規範",
-      frontend: "前端規範",
-      backend: "後端規範",
-      fullstack: "全棧規範",
-      devops: "DevOps"
+      general: "通用",
+      frontend: "前端",
+      backend: "後端",
+      fullstack: "全棧",
+      devops: "維運"
     },
     types: {
       all: "全部類型",

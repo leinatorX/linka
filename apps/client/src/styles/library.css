@@ -94,10 +94,11 @@
   margin: 2px 0 0;
 }
 
-.library-header-actions {
+.library-header-actions,
+.library-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 /* 双栏核心布局（Master-Detail Split） */
@@ -173,11 +174,12 @@
 
 .library-chips-scroll {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   overflow-x: auto;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: 2px;
+  padding: 1px 0;
+  white-space: nowrap;
 }
 
 .library-chips-scroll::-webkit-scrollbar {
@@ -185,8 +187,9 @@
 }
 
 .library-chip {
-  padding: 4px 10px;
-  font-size: 12px;
+  padding: 3.5px 9px;
+  font-size: 11.5px;
+  line-height: 1.3;
   border-radius: var(--radius-full);
   border: 1px solid var(--border-subtle);
   background: transparent;
@@ -194,6 +197,7 @@
   cursor: pointer;
   white-space: nowrap;
   transition: all var(--transition-fast);
+  flex-shrink: 0;
 }
 
 .library-chip:hover {
@@ -463,9 +467,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
   height: 32px;
-  padding: 0 13px;
+  padding: 0 14px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
@@ -476,6 +480,11 @@
   font-weight: 500;
   transition: all var(--transition-fast);
   white-space: nowrap;
+}
+
+.library-button:has(> svg:only-child) {
+  width: 32px;
+  padding: 0;
 }
 
 .library-button:hover {
