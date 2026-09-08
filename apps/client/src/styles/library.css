@@ -172,6 +172,29 @@
   color: var(--text-tertiary);
 }
 
+.library-filter-select {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition: all var(--transition-fast);
+}
+
+:root.light-theme .library-filter-select {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.library-filter-select:focus {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
 .library-chips-scroll {
   display: flex;
   gap: 5px;

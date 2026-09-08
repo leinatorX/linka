@@ -1180,6 +1180,10 @@ export async function registerRoutes(app: FastifyInstance) {
         results.unshift(bm);
       }
     }
+    const toolResultCards: typeof results = [];
+    const toolResultCardIds = new Set<string>();
+    let hasToolResultCardPayload = false;
+    let latestToolBookmark: typeof results[number] | undefined;
 
     const toolContext = { activeCategory, history };
     const fastToolPlan = inferAssistantToolPlan(effectiveMessage, toolContext);
@@ -1268,6 +1272,22 @@ export async function registerRoutes(app: FastifyInstance) {
         // 工具只在服务层执行；路由汇总结果，确保一轮仅落库和结束一次。
         if (chunk.type === "tool_result") {
           lastToolResult = chunk.result;
+          if (chunk.result.results !== undefined || chunk.result.bookmark) {
+            hasToolResultCardPayload = true;
+            const cards = [
+              ...(chunk.result.results ?? []),
+              ...(chunk.result.bookmark ? [chunk.result.bookmark] : [])
+            ];
+            for (const card of cards) {
+              if (!toolResultCardIds.has(card.id)) {
+                toolResultCardIds.add(card.id);
+                toolResultCards.push(card);
+              }
+            }
+            if (chunk.result.bookmark) {
+              latestToolBookmark = chunk.result.bookmark;
+            }
+          }
           changed ||= Boolean(chunk.result.changed || chunk.result.type === "bookmark_saved");
           categoriesChanged ||= Boolean(chunk.result.categoriesChanged);
           if (chunk.result.type === "web_context") {
@@ -1285,6 +1305,9 @@ export async function registerRoutes(app: FastifyInstance) {
       const finalText = lastToolResult?.type === "confirmation_request"
         ? lastToolResult.message
         : fullText.trim() || lastToolResult?.message || "我暂时没有生成有效回复。";
+      const doneResults = hasToolResultCardPayload
+        ? toolResultCards
+        : (results.length ? results : undefined);
       addAssistantMessage(conversation.id, "assistant", finalText);
       await refreshConversationTitle(finalText);
       writeSse(reply.raw, "done", {
@@ -1293,7 +1316,8 @@ export async function registerRoutes(app: FastifyInstance) {
         message: finalText,
         changed,
         categoriesChanged,
-        results: lastToolResult?.results ?? (results.length ? results : undefined),
+        bookmark: lastToolResult?.bookmark ?? latestToolBookmark,
+        results: doneResults,
         conversation
       });
     } catch (error) {

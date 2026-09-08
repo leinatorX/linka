@@ -39,6 +39,14 @@ watch([selectedCategory, selectedRuleType, searchInput], () => { selectedId.valu
 function closeEditor() {
   if (!isSaving.value && confirm(t("resourceLibrary.discard"))) isEditing.value = false;
 }
+function closeDetail() {
+  if (isEditing.value) {
+    if (isSaving.value || !confirm(t("resourceLibrary.discard"))) return;
+    isEditing.value = false;
+    editingRule.value = null;
+  }
+  selectedId.value = "";
+}
 onBeforeRouteLeave(() => !isEditing.value || confirm(t("resourceLibrary.discard")));
 function selectRule(rule: AgentRule) {
   if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
@@ -174,6 +182,20 @@ function getRuleFilename(rule: AgentRule) {
               />
             </div>
 
+            <select
+              v-model="selectedRuleType"
+              class="library-filter-select"
+              :aria-label="t('agentRules.ruleType')"
+            >
+              <option value="all">{{ t('agentRules.types.all') }}</option>
+              <option value="agents_md">{{ t('agentRules.types.agents_md') }}</option>
+              <option value="cursorrules">{{ t('agentRules.types.cursorrules') }}</option>
+              <option value="windsurfrules">{{ t('agentRules.types.windsurfrules') }}</option>
+              <option value="claude_md">{{ t('agentRules.types.claude_md') }}</option>
+              <option value="prompt">{{ t('agentRules.types.prompt') }}</option>
+              <option value="custom">{{ t('agentRules.types.custom') }}</option>
+            </select>
+
             <div class="library-chips-scroll" @wheel="handleChipsWheel">
               <button
                 v-for="cat in (['all', 'general', 'frontend', 'backend', 'fullstack', 'devops'] as const)"
@@ -228,7 +250,7 @@ function getRuleFilename(rule: AgentRule) {
 
         <!-- 右侧工作区：表单/详情/空状态 -->
         <main class="library-detail" :aria-label="t('resourceLibrary.detail')">
-          <button v-if="selectedRule || isEditing" class="library-button detail-back" @click="selectedId = ''">
+          <button v-if="selectedRule || isEditing" type="button" class="library-button detail-back" @click="closeDetail">
             {{ t('resourceLibrary.back') }}
           </button>
 

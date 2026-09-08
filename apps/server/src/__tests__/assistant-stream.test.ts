@@ -67,6 +67,16 @@ describe("流式路由只汇总工具结果", () => {
     expect(await runStream()).toMatchObject({ changed: true, categoriesChanged: true, message: "已完成" });
   });
 
+  it("跨多个工具保留所有结果卡片", async () => {
+    vi.mocked(streamAssistantReply).mockImplementation(async function* () {
+      yield { type: "tool_result", result: { type: "search_results", message: "找到书签", results: [{ id: "bookmark-one" }] as any } };
+      yield { type: "tool_result", result: { type: "tool_result", message: "找到另一条书签", results: [{ id: "bookmark-two" }] as any } };
+      yield { type: "tool_result", result: { type: "web_context", message: "资料" } };
+      yield { type: "text", text: "已完成" };
+    });
+    expect(await runStream()).toMatchObject({ results: [{ id: "bookmark-one" }, { id: "bookmark-two" }] });
+  });
+
   it("确认卡覆盖模型前置文字并保留确认动作", async () => {
     vi.mocked(streamAssistantReply).mockImplementation(async function* () {
       yield { type: "text", text: "正在处理" };
