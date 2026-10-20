@@ -6,7 +6,8 @@
     "outDir": "../../dist/server",
     "rootDir": "src",
     "lib": ["ES2022"],
-    "types": ["node"]
+    "types": ["node"],
+    "noUnusedLocals": true
   },
   "include": ["src/**/*.ts"]
 }

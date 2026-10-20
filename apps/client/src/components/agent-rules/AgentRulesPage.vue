@@ -7,24 +7,14 @@ import { useAgentRules } from "../../composables/useAgentRules";
 import AgentRuleForm from "./AgentRuleForm.vue";
 import type { AgentRule, AgentRulePayload } from "../../types";
 
-
 const emit = defineEmits<{
   (e: "show-toast", msg: string): void;
 }>();
 
 const { t } = useI18n();
 
-const {
-  rules,
-  searchInput,
-  selectedCategory,
-  selectedRuleType,
-  loading,
-  errorMsg,
-  loadRules,
-  saveRule,
-  removeRule
-} = useAgentRules();
+const { rules, searchInput, selectedCategory, selectedRuleType, loading, errorMsg, loadRules, saveRule, removeRule } =
+  useAgentRules();
 
 const isEditing = ref(false);
 const editingRule = ref<AgentRule | null>(null);
@@ -32,9 +22,11 @@ const isSaving = ref(false);
 const copiedRuleId = ref<string | null>(null);
 
 const selectedId = ref("");
-const selectedRule = computed(() => rules.value.find(rule => rule.id === selectedId.value));
+const selectedRule = computed(() => rules.value.find((rule) => rule.id === selectedId.value));
 onMounted(loadRules);
-watch([selectedCategory, selectedRuleType, searchInput], () => { selectedId.value = ""; });
+watch([selectedCategory, selectedRuleType, searchInput], () => {
+  selectedId.value = "";
+});
 
 function closeEditor() {
   if (!isSaving.value && confirm(t("resourceLibrary.discard"))) isEditing.value = false;
@@ -138,7 +130,7 @@ function getRuleFilename(rule: AgentRule) {
     case "claude_md":
       return "CLAUDE.md";
     default:
-      return `${rule.title.replace(/[\/\\?%*:|"<>]/g, "-") || "rule"}.md`;
+      return `${rule.title.replace(/[\\/\\?%*:|"<>]/g, "-") || "rule"}.md`;
   }
 }
 </script>
@@ -153,15 +145,15 @@ function getRuleFilename(rule: AgentRule) {
             <FileCode :size="20" />
           </div>
           <div>
-            <h2>{{ t('agentRules.title') }}</h2>
-            <p>{{ t('agentRules.desc') }}</p>
+            <h2>{{ t("agentRules.title") }}</h2>
+            <p>{{ t("agentRules.desc") }}</p>
           </div>
         </div>
 
         <div class="library-header-actions">
           <button type="button" class="library-button primary" @click="openCreate">
             <Plus :size="15" />
-            <span>{{ t('agentRules.newRule') }}</span>
+            <span>{{ t("agentRules.newRule") }}</span>
           </button>
         </div>
       </header>
@@ -175,30 +167,22 @@ function getRuleFilename(rule: AgentRule) {
           <div class="library-filter-panel">
             <div class="library-search-input-wrap">
               <Search :size="14" />
-              <input
-                v-model="searchInput"
-                type="text"
-                :placeholder="t('agentRules.searchPlaceholder')"
-              />
+              <input v-model="searchInput" type="text" :placeholder="t('agentRules.searchPlaceholder')" />
             </div>
 
-            <select
-              v-model="selectedRuleType"
-              class="library-filter-select"
-              :aria-label="t('agentRules.ruleType')"
-            >
-              <option value="all">{{ t('agentRules.types.all') }}</option>
-              <option value="agents_md">{{ t('agentRules.types.agents_md') }}</option>
-              <option value="cursorrules">{{ t('agentRules.types.cursorrules') }}</option>
-              <option value="windsurfrules">{{ t('agentRules.types.windsurfrules') }}</option>
-              <option value="claude_md">{{ t('agentRules.types.claude_md') }}</option>
-              <option value="prompt">{{ t('agentRules.types.prompt') }}</option>
-              <option value="custom">{{ t('agentRules.types.custom') }}</option>
+            <select v-model="selectedRuleType" class="library-filter-select" :aria-label="t('agentRules.ruleType')">
+              <option value="all">{{ t("agentRules.types.all") }}</option>
+              <option value="agents_md">{{ t("agentRules.types.agents_md") }}</option>
+              <option value="cursorrules">{{ t("agentRules.types.cursorrules") }}</option>
+              <option value="windsurfrules">{{ t("agentRules.types.windsurfrules") }}</option>
+              <option value="claude_md">{{ t("agentRules.types.claude_md") }}</option>
+              <option value="prompt">{{ t("agentRules.types.prompt") }}</option>
+              <option value="custom">{{ t("agentRules.types.custom") }}</option>
             </select>
 
             <div class="library-chips-scroll" @wheel="handleChipsWheel">
               <button
-                v-for="cat in (['all', 'general', 'frontend', 'backend', 'fullstack', 'devops'] as const)"
+                v-for="cat in ['all', 'general', 'frontend', 'backend', 'fullstack', 'devops'] as const"
                 :key="cat"
                 type="button"
                 class="library-chip"
@@ -212,17 +196,17 @@ function getRuleFilename(rule: AgentRule) {
 
           <div class="library-list">
             <div v-if="loading && rules.length === 0" class="library-empty-workspace">
-              <p>{{ t('auth.checkingStatus') }}</p>
+              <p>{{ t("auth.checkingStatus") }}</p>
             </div>
 
             <div v-else-if="rules.length === 0" class="library-empty-workspace">
               <FileCode :size="36" class="empty-icon" />
-              <p>{{ t('agentRules.emptyHint') }}</p>
+              <p>{{ t("agentRules.emptyHint") }}</p>
             </div>
 
             <article
-              v-else
               v-for="rule in rules"
+              v-else
               :key="rule.id"
               class="library-item-card"
               :class="{ selected: selectedId === rule.id }"
@@ -232,17 +216,31 @@ function getRuleFilename(rule: AgentRule) {
                 <span class="library-item-title">{{ rule.title }}</span>
                 <div class="library-item-tags">
                   <span class="library-tag-pill blue">
-                    {{ rule.ruleType === 'agents_md' ? 'AGENTS.md' : rule.ruleType === 'cursorrules' ? '.cursorrules' : rule.ruleType === 'windsurfrules' ? '.windsurfrules' : rule.ruleType === 'claude_md' ? 'CLAUDE.md' : rule.ruleType === 'prompt' ? 'Prompt' : 'Custom' }}
+                    {{
+                      rule.ruleType === "agents_md"
+                        ? "AGENTS.md"
+                        : rule.ruleType === "cursorrules"
+                          ? ".cursorrules"
+                          : rule.ruleType === "windsurfrules"
+                            ? ".windsurfrules"
+                            : rule.ruleType === "claude_md"
+                              ? "CLAUDE.md"
+                              : rule.ruleType === "prompt"
+                                ? "Prompt"
+                                : "Custom"
+                    }}
                   </span>
-                  <span class="library-tag-pill">{{ t(`agentRules.categories.${rule.category}`) || rule.category }}</span>
+                  <span class="library-tag-pill">{{
+                    t(`agentRules.categories.${rule.category}`) || rule.category
+                  }}</span>
                 </div>
               </div>
               <div class="library-item-desc">
-                {{ rule.description || rule.content.slice(0, 80).trim() || '（无描述）' }}
+                {{ rule.description || rule.content.slice(0, 80).trim() || "（无描述）" }}
               </div>
               <div class="library-item-footer">
                 <span>{{ getRuleFilename(rule) }}</span>
-                <span v-if="rule.tags && rule.tags.length">#{{ rule.tags.join(' #') }}</span>
+                <span v-if="rule.tags && rule.tags.length">#{{ rule.tags.join(" #") }}</span>
               </div>
             </article>
           </div>
@@ -250,8 +248,13 @@ function getRuleFilename(rule: AgentRule) {
 
         <!-- 右侧工作区：表单/详情/空状态 -->
         <main class="library-detail" :aria-label="t('resourceLibrary.detail')">
-          <button v-if="selectedRule || isEditing" type="button" class="library-button detail-back" @click="closeDetail">
-            {{ t('resourceLibrary.back') }}
+          <button
+            v-if="selectedRule || isEditing"
+            type="button"
+            class="library-button detail-back"
+            @click="closeDetail"
+          >
+            {{ t("resourceLibrary.back") }}
           </button>
 
           <!-- 状态 1: 编辑/新建表单 -->
@@ -270,7 +273,9 @@ function getRuleFilename(rule: AgentRule) {
                 <h2>{{ selectedRule.title }}</h2>
                 <div class="rule-detail-meta">
                   <span class="library-tag-pill blue">{{ getRuleFilename(selectedRule) }}</span>
-                  <span class="library-tag-pill">{{ t(`agentRules.categories.${selectedRule.category}`) || selectedRule.category }}</span>
+                  <span class="library-tag-pill">{{
+                    t(`agentRules.categories.${selectedRule.category}`) || selectedRule.category
+                  }}</span>
                   <span class="char-count">{{ selectedRule.content.length }} 字符</span>
                 </div>
               </div>
@@ -279,15 +284,17 @@ function getRuleFilename(rule: AgentRule) {
                 <button type="button" class="library-button" @click="copyRuleContent(selectedRule)">
                   <Check v-if="copiedRuleId === selectedRule.id" :size="14" style="color: var(--accent-primary)" />
                   <Copy v-else :size="14" />
-                  <span>{{ copiedRuleId === selectedRule.id ? t('resourceLibrary.copied') : t('agentRules.copyContent') }}</span>
+                  <span>{{
+                    copiedRuleId === selectedRule.id ? t("resourceLibrary.copied") : t("agentRules.copyContent")
+                  }}</span>
                 </button>
                 <button type="button" class="library-button" @click="downloadRuleFile(selectedRule)">
                   <Download :size="14" />
-                  <span>{{ t('agentRules.downloadFile') }}</span>
+                  <span>{{ t("agentRules.downloadFile") }}</span>
                 </button>
                 <button type="button" class="library-button" @click="openEditor(selectedRule)">
                   <Edit3 :size="14" />
-                  <span>{{ t('common.edit') }}</span>
+                  <span>{{ t("common.edit") }}</span>
                 </button>
                 <button type="button" class="library-button danger" @click="handleDeleteRule(selectedRule)">
                   <Trash2 :size="14" />
@@ -322,11 +329,11 @@ function getRuleFilename(rule: AgentRule) {
             <div class="library-empty-glow-icon">
               <FileCode :size="32" />
             </div>
-            <h3>{{ t('resourceLibrary.selectRule') }}</h3>
-            <p>{{ t('resourceLibrary.selectRuleDesc') }}</p>
+            <h3>{{ t("resourceLibrary.selectRule") }}</h3>
+            <p>{{ t("resourceLibrary.selectRuleDesc") }}</p>
             <button type="button" class="library-button primary" @click="openCreate">
               <Plus :size="15" />
-              <span>{{ t('agentRules.newRule') }}</span>
+              <span>{{ t("agentRules.newRule") }}</span>
             </button>
           </div>
         </main>

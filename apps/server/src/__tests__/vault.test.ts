@@ -1,7 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import crypto from "node:crypto";
-import { setupVaultMasterPassword, getVaultStatus, unlockVault, lockVault } from "../services/vault.js";
-import { deriveVaultKey, createVaultVerifier, verifyVaultKey, generateSalt, encryptPayload, decryptPayload } from "../utils/vaultCrypto.js";
+import { setupVaultMasterPassword, getVaultStatus } from "../services/vault.js";
+import {
+  deriveVaultKey,
+  createVaultVerifier,
+  verifyVaultKey,
+  generateSalt,
+  encryptPayload,
+  decryptPayload
+} from "../utils/vaultCrypto.js";
 import { db } from "../db.js";
 
 vi.mock("../db.js", () => {
@@ -9,9 +16,9 @@ vi.mock("../db.js", () => {
     prepare: vi.fn(() => ({
       get: vi.fn(),
       run: vi.fn(),
-      all: vi.fn(),
+      all: vi.fn()
     })),
-    transaction: vi.fn((cb) => cb),
+    transaction: vi.fn((cb) => cb)
   };
   return { db: mDb };
 });
@@ -27,7 +34,7 @@ describe("vault crypto & service", () => {
       const salt = generateSalt();
       const key1 = deriveVaultKey(password, salt);
       const key2 = deriveVaultKey(password, salt);
-      
+
       expect(key1).toBeInstanceOf(Buffer);
       expect(key1.length).toBe(32);
       expect(key1.toString("hex")).toBe(key2.toString("hex")); // deterministic
@@ -41,7 +48,7 @@ describe("vault crypto & service", () => {
 
       const isValid = verifyVaultKey(key, verifier);
       expect(isValid).toBe(true);
-      
+
       // Try wrong key
       const wrongKey = deriveVaultKey("wrong_password", salt);
       const isInvalid = verifyVaultKey(wrongKey, verifier);
@@ -53,14 +60,14 @@ describe("vault crypto & service", () => {
       const payload = { secret: "my_api_key_123", num: 42 };
 
       const { encryptedPayload, iv, authTag } = encryptPayload(payload, key);
-      
+
       expect(encryptedPayload).not.toBe(JSON.stringify(payload));
       expect(iv).toBeDefined();
       expect(authTag).toBeDefined();
 
       const decrypted = decryptPayload<typeof payload>(encryptedPayload, key, iv, authTag);
       expect(decrypted).toEqual(payload);
-      
+
       // Test AuthTag tampering
       expect(() => {
         const tamperedAuthTag = "tampered" + authTag.slice(8);
@@ -73,10 +80,10 @@ describe("vault crypto & service", () => {
     it("should setup vault master password", () => {
       let saltValue = "";
       const mockGetSettings = { get: vi.fn(() => undefined as { value: string } | undefined) };
-      const mockInsertSettings = { 
-        run: vi.fn((k, v, t) => { 
+      const mockInsertSettings = {
+        run: vi.fn((k, v, t) => {
           if (k === "vault_salt") saltValue = v;
-        }) 
+        })
       };
 
       (db.prepare as any).mockImplementation((query: string) => {
@@ -88,8 +95,9 @@ describe("vault crypto & service", () => {
       const { vaultToken } = setupVaultMasterPassword("secure_master_pwd");
       expect(vaultToken).toBeDefined();
       expect(mockInsertSettings.run).toHaveBeenCalledTimes(2);
-      
-      const status = getVaultStatus(vaultToken);
+
+      // 首次调用时 salt 尚未 mock 到位，这里只确认不会抛错。
+      getVaultStatus(vaultToken);
       // Wait, we mocked db but getVaultStatus will also query db for salt.
       // So let's mock it to return the salt we saved.
       mockGetSettings.get.mockReturnValueOnce({ value: saltValue });

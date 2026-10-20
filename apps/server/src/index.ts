@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import { config } from "./config.js";
@@ -14,14 +15,50 @@ import swaggerUi from "@fastify/swagger-ui";
 
 const app = Fastify({
   logger: true,
-  bodyLimit: 100 * 1024 * 1024
+  bodyLimit: 100 * 1024 * 1024,
+  // 反向代理场景下开启后，request.ip 才是真实客户端 IP，登录限流才能准确生效。
+  trustProxy: config.trustProxy
 });
 
 initializeCategories();
 initializeAuth();
 
+// 跨域白名单：默认只放行本机开发端口、应用自身地址与浏览器扩展来源；
+// 对外网署时通过 LINKA_ALLOWED_ORIGINS 指定具体域名，用 "*" 可临时放开全部来源。
+const allowAllOrigins = config.allowedOrigins.includes("*");
 await app.register(cors, {
-  origin: true
+  origin: allowAllOrigins
+    ? true
+    : (origin, callback) => {
+        // 非浏览器请求（curl、服务端调用）不带 Origin，直接放行。
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+
+        const normalized = origin.toLowerCase();
+        const allowed = config.allowedOrigins.some((pattern) => {
+          const target = pattern.toLowerCase();
+          // 以 "://" 结尾表示按前缀放行（用于来源不可预知的浏览器扩展）。
+          if (target.endsWith("://")) {
+            return normalized.startsWith(target);
+          }
+          return normalized === target;
+        });
+
+        callback(null, allowed);
+      },
+  credentials: true
+});
+
+// 安全响应头。
+// 暂不启用 CSP：应用依赖 Vue 运行时注入的内联样式、blob: 图片预览与任意外链图标，
+// 收紧 CSP 需要同步改造前端资源加载策略，收益与回归风险不匹配，先落地其余安全头。
+await app.register(helmet, {
+  contentSecurityPolicy: false,
+  crossOriginEmbedderPolicy: false,
+  frameguard: { action: "sameorigin" },
+  referrerPolicy: { policy: "strict-origin-when-cross-origin" }
 });
 
 if (config.enableDocs) {

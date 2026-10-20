@@ -30,6 +30,8 @@ export interface AuthUser {
   id: string;
   username: string;
   avatarUrl: string;
+  /** 为真表示仍在使用初始口令，必须先改密才能使用业务功能。 */
+  mustChangePassword: boolean;
 }
 
 export interface AssistantResponse {

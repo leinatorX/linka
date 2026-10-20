@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { planAssistantToolCall } from "../services/ai.js";
-import * as settings from "../services/settings.js";
 
 // 计划解析不需要数据库或真实工具，避免单测初始化开发数据库。
 vi.mock("../db.js", () => ({ toBookmark: vi.fn() }));
@@ -101,7 +100,7 @@ describe("ai.ts", () => {
 
       expect(plan).toBeNull();
     });
-    
+
     it("should handle invalid JSON robustly", async () => {
       fetchMock.mockImplementationOnce(async () => {
         return {

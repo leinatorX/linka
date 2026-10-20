@@ -58,6 +58,7 @@ export interface UserRecord {
   avatar_url: string;
   password_hash: string;
   password_salt: string;
+  must_change_password: 0 | 1;
   created_at: string;
   updated_at: string;
 }
@@ -182,6 +183,7 @@ db.exec(`
     avatar_url TEXT NOT NULL DEFAULT '',
     password_hash TEXT NOT NULL,
     password_salt TEXT NOT NULL,
+    must_change_password INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -252,6 +254,9 @@ const userColumns = db.prepare("PRAGMA table_info(users)").all() as Array<{ name
 const userColumnNames = new Set(userColumns.map((column) => column.name));
 if (!userColumnNames.has("avatar_url")) {
   db.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''");
+}
+if (!userColumnNames.has("must_change_password")) {
+  db.exec("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0");
 }
 
 export function toBookmark(record: BookmarkRecord) {

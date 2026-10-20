@@ -1,26 +1,14 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { config } from "../config.js";
-import { generateAssistantConversationTitle, generateAssistantReply, generateAssistantToolResultReply, planAssistantToolCall, streamAssistantReply, testAiConnection, streamGenericChat } from "../services/ai.js";
-import type { AssistantAttachment } from "../services/ai.js";
-import { addAssistantMessage, buildConversationContext, createAssistantConversation, deleteAssistantConversations, ensureAssistantConversation, getAssistantConversation, listAssistantConversations, updateAssistantConversationAutoTitle, updateAssistantConversationTitle } from "../services/assistant.js";
-import { executeAssistantToolPlan, inferAssistantToolPlan, getAssistantNativeOpenAiTools, getAssistantNativeAnthropicTools } from "../services/assistantTools.js";
-import { clearSessionCookie, getSessionFromRequest, login, logout, requireAuth, updateAvatar, updateCredentials, verifyUserPassword } from "../services/auth.js";
-import { createBookmark, deleteBookmark, getBookmarkById, listBookmarks, updateBookmark } from "../services/bookmarks.js";
-import { createCategory, deleteCategory, listCategories, reorderCategories, updateCategory } from "../services/categories.js";
-import { getPublicAiSettings, getProviderApiKey, getActiveAiConfig, reorderAiProviders, saveAiSettings } from "../services/settings.js";
-import { getPublicWeatherSettings, saveWeatherSettings, fetchCurrentWeather } from "../services/weather.js";
-import { getPublicSearchSettings, isSearchEnabled, saveSearchSettings } from "../services/webSearch.js";
+import { requireAuth } from "../services/auth.js";
 import {
-  createVaultItem, deleteVaultItem, getVaultItemDetail, getVaultKeyFromToken, getVaultStatus, listVaultItems, lockVault, resetVault, setupVaultMasterPassword, unlockVault, updateVaultItem
-} from "../services/vault.js";
-import {
-  createAgentRule, deleteAgentRule, getAgentRule, getExportFilename, listAgentRules, updateAgentRule
+  createAgentRule,
+  deleteAgentRule,
+  getAgentRule,
+  getExportFilename,
+  listAgentRules,
+  updateAgentRule
 } from "../services/agentRules.js";
-import { isValidUrl } from "../utils/url.js";
-import crypto from "crypto";
-import * as shared from "./shared.js";
-
 
 export async function agentRulesRoutes(app: FastifyInstance) {
   app.get("/api/agent-rules", async (request, reply) => {
@@ -108,5 +96,4 @@ export async function agentRulesRoutes(app: FastifyInstance) {
       return reply.code(404).send({ message: err.message || "规则不存在" });
     }
   });
-
 }

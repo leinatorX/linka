@@ -1,26 +1,19 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { config } from "../config.js";
-import { generateAssistantConversationTitle, generateAssistantReply, generateAssistantToolResultReply, planAssistantToolCall, streamAssistantReply, testAiConnection, streamGenericChat } from "../services/ai.js";
-import type { AssistantAttachment } from "../services/ai.js";
-import { addAssistantMessage, buildConversationContext, createAssistantConversation, deleteAssistantConversations, ensureAssistantConversation, getAssistantConversation, listAssistantConversations, updateAssistantConversationAutoTitle, updateAssistantConversationTitle } from "../services/assistant.js";
-import { executeAssistantToolPlan, inferAssistantToolPlan, getAssistantNativeOpenAiTools, getAssistantNativeAnthropicTools } from "../services/assistantTools.js";
-import { clearSessionCookie, getSessionFromRequest, login, logout, requireAuth, updateAvatar, updateCredentials, verifyUserPassword } from "../services/auth.js";
-import { createBookmark, deleteBookmark, getBookmarkById, listBookmarks, updateBookmark } from "../services/bookmarks.js";
-import { createCategory, deleteCategory, listCategories, reorderCategories, updateCategory } from "../services/categories.js";
-import { getPublicAiSettings, getProviderApiKey, getActiveAiConfig, reorderAiProviders, saveAiSettings } from "../services/settings.js";
-import { getPublicWeatherSettings, saveWeatherSettings, fetchCurrentWeather } from "../services/weather.js";
-import { getPublicSearchSettings, isSearchEnabled, saveSearchSettings } from "../services/webSearch.js";
+import { requireAuth, verifyUserPassword } from "../services/auth.js";
 import {
-  createVaultItem, deleteVaultItem, getVaultItemDetail, getVaultKeyFromToken, getVaultStatus, listVaultItems, lockVault, resetVault, setupVaultMasterPassword, unlockVault, updateVaultItem
+  createVaultItem,
+  deleteVaultItem,
+  getVaultItemDetail,
+  getVaultKeyFromToken,
+  getVaultStatus,
+  listVaultItems,
+  lockVault,
+  resetVault,
+  setupVaultMasterPassword,
+  unlockVault,
+  updateVaultItem
 } from "../services/vault.js";
-import {
-  createAgentRule, deleteAgentRule, getAgentRule, getExportFilename, listAgentRules, updateAgentRule
-} from "../services/agentRules.js";
-import { isValidUrl } from "../utils/url.js";
-import crypto from "crypto";
-import * as shared from "./shared.js";
-
 
 export async function vaultRoutes(app: FastifyInstance) {
   app.get("/api/vault/status", async (request, reply) => {
@@ -31,9 +24,11 @@ export async function vaultRoutes(app: FastifyInstance) {
 
   app.post("/api/vault/setup", async (request, reply) => {
     if (!requireAuth(request, reply)) return;
-    const body = z.object({
-      masterPassword: z.string().min(6).max(200)
-    }).safeParse(request.body);
+    const body = z
+      .object({
+        masterPassword: z.string().min(6).max(200)
+      })
+      .safeParse(request.body);
     if (!body.success) {
       return reply.code(400).send({ message: "主密码长度至少为 6 位" });
     }
@@ -47,9 +42,11 @@ export async function vaultRoutes(app: FastifyInstance) {
 
   app.post("/api/vault/unlock", async (request, reply) => {
     if (!requireAuth(request, reply)) return;
-    const body = z.object({
-      masterPassword: z.string().min(1)
-    }).safeParse(request.body);
+    const body = z
+      .object({
+        masterPassword: z.string().min(1)
+      })
+      .safeParse(request.body);
     if (!body.success) {
       return reply.code(400).send({ message: "请输入主密码" });
     }
@@ -128,7 +125,9 @@ export async function vaultRoutes(app: FastifyInstance) {
         username: z.string().optional(),
         password: z.string().optional(),
         websiteUrl: z.string().optional(),
-        customFields: z.array(z.object({ key: z.string(), value: z.string(), type: z.enum(["text", "password"]).optional() })).optional(),
+        customFields: z
+          .array(z.object({ key: z.string(), value: z.string(), type: z.enum(["text", "password"]).optional() }))
+          .optional(),
         notes: z.string().optional()
       })
     });
@@ -159,16 +158,20 @@ export async function vaultRoutes(app: FastifyInstance) {
       credentialType: z.enum(["api_key", "secret_pair", "user_password", "custom"]).optional(),
       iconUrl: z.string().optional(),
       tags: z.array(z.string()).optional(),
-      payload: z.object({
-        apiKey: z.string().optional(),
-        secretId: z.string().optional(),
-        secretKey: z.string().optional(),
-        username: z.string().optional(),
-        password: z.string().optional(),
-        websiteUrl: z.string().optional(),
-        customFields: z.array(z.object({ key: z.string(), value: z.string(), type: z.enum(["text", "password"]).optional() })).optional(),
-        notes: z.string().optional()
-      }).optional()
+      payload: z
+        .object({
+          apiKey: z.string().optional(),
+          secretId: z.string().optional(),
+          secretKey: z.string().optional(),
+          username: z.string().optional(),
+          password: z.string().optional(),
+          websiteUrl: z.string().optional(),
+          customFields: z
+            .array(z.object({ key: z.string(), value: z.string(), type: z.enum(["text", "password"]).optional() }))
+            .optional(),
+          notes: z.string().optional()
+        })
+        .optional()
     });
     const parsed = bodySchema.safeParse(request.body);
     if (!parsed.success) {

@@ -4,6 +4,7 @@
 
 import { db } from "../db.js";
 import { getDomain } from "../utils/url.js";
+import { safeFetch } from "../utils/ssrf.js";
 
 // ---- 类型定义 ----
 
@@ -13,8 +14,8 @@ export interface WebSearchSettings {
   enabled: boolean;
   engine: SearchEngine;
   apiKey: string;
-  baseUrl: string;       // SearXNG 自托管地址
-  maxResults: number;    // 3 ~ 10
+  baseUrl: string; // SearXNG 自托管地址
+  maxResults: number; // 3 ~ 10
 }
 
 export interface PublicWebSearchSettings {
@@ -62,7 +63,9 @@ export function getSearchSettings(): WebSearchSettings {
       enabled: Boolean(parsed.enabled),
       engine: normalizeEngine(parsed.engine),
       apiKey: String(parsed.apiKey ?? ""),
-      baseUrl: String(parsed.baseUrl ?? "").trim().replace(/\/$/, ""),
+      baseUrl: String(parsed.baseUrl ?? "")
+        .trim()
+        .replace(/\/$/, ""),
       maxResults: normalizeMaxResults(parsed.maxResults)
     };
   } catch {
@@ -87,7 +90,9 @@ export function saveSearchSettings(value: Partial<WebSearchSettings>): PublicWeb
     enabled: value.enabled ?? current.enabled,
     engine: normalizeEngine(value.engine ?? current.engine),
     apiKey: value.apiKey !== undefined ? value.apiKey : current.apiKey,
-    baseUrl: String(value.baseUrl ?? current.baseUrl).trim().replace(/\/$/, ""),
+    baseUrl: String(value.baseUrl ?? current.baseUrl)
+      .trim()
+      .replace(/\/$/, ""),
     maxResults: normalizeMaxResults(value.maxResults ?? current.maxResults)
   };
   upsertSetting.run(SETTINGS_KEY, JSON.stringify(next), new Date().toISOString());
@@ -152,7 +157,7 @@ async function searchTavily(query: string, settings: WebSearchSettings): Promise
     throw new Error(`Tavily 搜索失败：${response.status} ${(await response.text()).slice(0, 200)}`);
   }
 
-  const payload = await response.json() as {
+  const payload = (await response.json()) as {
     results?: Array<{ title?: string; url?: string; content?: string }>;
   };
 
@@ -175,7 +180,7 @@ async function searchBrave(query: string, settings: WebSearchSettings): Promise<
 
   const response = await fetch(url.toString(), {
     headers: {
-      "accept": "application/json",
+      accept: "application/json",
       "accept-encoding": "gzip",
       "x-subscription-token": settings.apiKey
     },
@@ -186,7 +191,7 @@ async function searchBrave(query: string, settings: WebSearchSettings): Promise<
     throw new Error(`Brave 搜索失败：${response.status} ${(await response.text()).slice(0, 200)}`);
   }
 
-  const payload = await response.json() as {
+  const payload = (await response.json()) as {
     web?: { results?: Array<{ title?: string; url?: string; description?: string }> };
   };
 
@@ -209,7 +214,7 @@ async function searchSearXNG(query: string, settings: WebSearchSettings): Promis
   url.searchParams.set("pageno", "1");
 
   const response = await fetch(url.toString(), {
-    headers: { "accept": "application/json" },
+    headers: { accept: "application/json" },
     signal: AbortSignal.timeout(15000)
   });
 
@@ -217,7 +222,7 @@ async function searchSearXNG(query: string, settings: WebSearchSettings): Promis
     throw new Error(`SearXNG 搜索失败：${response.status} ${(await response.text()).slice(0, 200)}`);
   }
 
-  const payload = await response.json() as {
+  const payload = (await response.json()) as {
     results?: Array<{ title?: string; url?: string; content?: string }>;
   };
 
@@ -230,43 +235,18 @@ async function searchSearXNG(query: string, settings: WebSearchSettings): Promis
 
 // ---- 网页内容抓取 ----
 
-// 内网 / 本地地址黑名单，防止 SSRF 攻击
-const BLOCKED_HOSTNAMES = new Set([
-  "localhost", "127.0.0.1", "0.0.0.0", "[::1]"
-]);
-
-function isBlockedUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    const hostname = parsed.hostname.toLowerCase();
-    if (BLOCKED_HOSTNAMES.has(hostname)) {
-      return true;
-    }
-    // 阻止内网 IP 段
-    if (/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(hostname)) {
-      return true;
-    }
-    return false;
-  } catch {
-    return true;
-  }
-}
-
 /** 抓取 URL 的正文内容，清洗 HTML 后返回纯文本（截断到 ~8000 字符） */
 export async function fetchWebContent(url: string): Promise<string> {
-  if (isBlockedUrl(url)) {
-    throw new Error("出于安全原因，不允许抓取内网或本地地址。");
-  }
-
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
 
   try {
-    const response = await fetch(url, {
+    // 统一走 safeFetch：校验目标解析结果是否为公网地址，并逐跳校验重定向。
+    const response = await safeFetch(url, {
       signal: controller.signal,
       headers: {
         "user-agent": "Linka/0.1 bookmark organizer",
-        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
       }
     });
 
@@ -286,12 +266,7 @@ export async function fetchWebContent(url: string): Promise<string> {
     const title = extractTitle(html);
     const body = extractBodyText(html);
 
-    return [
-      `来源：${domain}`,
-      title ? `标题：${title}` : "",
-      "",
-      body
-    ].filter(Boolean).join("\n").slice(0, 8000);
+    return [`来源：${domain}`, title ? `标题：${title}` : "", "", body].filter(Boolean).join("\n").slice(0, 8000);
   } finally {
     clearTimeout(timeout);
   }
@@ -315,7 +290,7 @@ function decodeHtml(value: string): string {
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, "\"")
+    .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/\s+/g, " ")
     .trim();
@@ -351,9 +326,9 @@ export function formatSearchResults(results: WebSearchResult[]): string {
     return "网络搜索未返回任何结果。";
   }
 
-  return results.map((result, index) => [
-    `${index + 1}. ${result.title}`,
-    `链接：${result.url}`,
-    `摘要：${result.snippet}`
-  ].join("\n")).join("\n\n");
+  return results
+    .map((result, index) =>
+      [`${index + 1}. ${result.title}`, `链接：${result.url}`, `摘要：${result.snippet}`].join("\n")
+    )
+    .join("\n\n");
 }

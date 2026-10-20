@@ -1,73 +1,73 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
-import { useI18n } from 'vue-i18n';
-import { Copy, ArrowDownUp, Upload, Image as ImageIcon, Trash2 } from '@lucide/vue';
-import { useToast } from '../../composables/useToast';
+import { ref, computed } from "vue";
+import { useI18n } from "vue-i18n";
+import { Copy, ArrowDownUp, Upload, Image as ImageIcon, Trash2 } from "@lucide/vue";
+import { useToast } from "../../composables/useToast";
 
 const { t } = useI18n();
 const { showToast } = useToast();
 
-type Mode = 'Text Base64' | 'Image Base64' | 'URL';
-const modes: Mode[] = ['Text Base64', 'Image Base64', 'URL'];
-const currentMode = ref<Mode>('Text Base64');
+type Mode = "Text Base64" | "Image Base64" | "URL";
+const modes: Mode[] = ["Text Base64", "Image Base64", "URL"];
+const currentMode = ref<Mode>("Text Base64");
 
 // Text/URL state
-const inputStr = ref('');
-const outputStr = ref('');
-const errorMsg = ref('');
+const inputStr = ref("");
+const outputStr = ref("");
+const errorMsg = ref("");
 
 // Image state (Unified)
-const imageBase64 = ref<string>('');
+const imageBase64 = ref<string>("");
 const fileInput = ref<HTMLInputElement | null>(null);
 
 function copy(text: string) {
   if (!text) return;
   navigator.clipboard.writeText(text);
-  showToast(t('toolbox.encoderDecoder.copied'));
+  showToast(t("toolbox.encoderDecoder.copied"));
 }
 
 function encode() {
-  errorMsg.value = '';
+  errorMsg.value = "";
   if (!inputStr.value) {
-    outputStr.value = '';
+    outputStr.value = "";
     return;
   }
   try {
-    if (currentMode.value === 'Text Base64') {
+    if (currentMode.value === "Text Base64") {
       outputStr.value = btoa(unescape(encodeURIComponent(inputStr.value)));
     } else {
       outputStr.value = encodeURIComponent(inputStr.value);
     }
   } catch (e) {
-    errorMsg.value = t('toolbox.encoderDecoder.encodeFailed');
+    errorMsg.value = t("toolbox.encoderDecoder.encodeFailed");
   }
 }
 
 function decode() {
-  errorMsg.value = '';
+  errorMsg.value = "";
   if (!inputStr.value) {
-    outputStr.value = '';
+    outputStr.value = "";
     return;
   }
   try {
-    if (currentMode.value === 'Text Base64') {
+    if (currentMode.value === "Text Base64") {
       outputStr.value = decodeURIComponent(escape(atob(inputStr.value)));
     } else {
       outputStr.value = decodeURIComponent(inputStr.value);
     }
   } catch (e) {
-    errorMsg.value = t('toolbox.encoderDecoder.decodeFailed');
+    errorMsg.value = t("toolbox.encoderDecoder.decodeFailed");
   }
 }
 
 function swap() {
   inputStr.value = outputStr.value;
-  outputStr.value = '';
+  outputStr.value = "";
 }
 
 function clearImage() {
-  imageBase64.value = '';
-  if (fileInput.value) fileInput.value.value = '';
+  imageBase64.value = "";
+  if (fileInput.value) fileInput.value.value = "";
 }
 
 // Image handling
@@ -89,7 +89,7 @@ function onDrop(e: DragEvent) {
 }
 
 function processImageFile(file: File) {
-  if (!file.type.startsWith('image/')) return;
+  if (!file.type.startsWith("image/")) return;
   const reader = new FileReader();
   reader.onload = (e) => {
     imageBase64.value = e.target?.result as string;
@@ -98,16 +98,16 @@ function processImageFile(file: File) {
 }
 
 const imageSrc = computed(() => {
-  if (!imageBase64.value) return '';
-  let val = imageBase64.value.trim();
-  if (val.startsWith('data:image/')) return val;
-  return 'data:image/png;base64,' + val;
+  if (!imageBase64.value) return "";
+  const val = imageBase64.value.trim();
+  if (val.startsWith("data:image/")) return val;
+  return "data:image/png;base64," + val;
 });
 
 function getModeLabel(mode: Mode) {
-  if (mode === 'Text Base64') return t('toolbox.encoderDecoder.textMode');
-  if (mode === 'Image Base64') return t('toolbox.encoderDecoder.imageMode');
-  return 'URL';
+  if (mode === "Text Base64") return t("toolbox.encoderDecoder.textMode");
+  if (mode === "Image Base64") return t("toolbox.encoderDecoder.imageMode");
+  return "URL";
 }
 </script>
 
@@ -115,8 +115,8 @@ function getModeLabel(mode: Mode) {
   <div class="encoder-tool">
     <div class="mode-tabs-wrapper">
       <div class="mode-tabs">
-        <button 
-          v-for="mode in modes" 
+        <button
+          v-for="mode in modes"
           :key="mode"
           class="mode-btn"
           :class="{ active: currentMode === mode }"
@@ -131,82 +131,82 @@ function getModeLabel(mode: Mode) {
     <div v-if="currentMode === 'Text Base64' || currentMode === 'URL'" class="unified-section">
       <div class="io-box">
         <div class="io-header">
-          <span>{{ t('toolbox.encoderDecoder.input') }}</span>
+          <span>{{ t("toolbox.encoderDecoder.input") }}</span>
         </div>
-        <textarea 
-          v-model="inputStr" 
-          class="io-textarea" 
+        <textarea
+          v-model="inputStr"
+          class="io-textarea"
           :placeholder="t('toolbox.encoderDecoder.inputPlaceholder')"
         ></textarea>
       </div>
 
       <div class="actions">
-        <button class="action-btn primary" @click="encode">{{ t('toolbox.encoderDecoder.encode') }}</button>
-        <button class="action-btn icon-only" @click="swap" :title="t('toolbox.encoderDecoder.swap')">
+        <button class="action-btn primary" @click="encode">{{ t("toolbox.encoderDecoder.encode") }}</button>
+        <button class="action-btn icon-only" :title="t('toolbox.encoderDecoder.swap')" @click="swap">
           <ArrowDownUp :size="18" />
         </button>
-        <button class="action-btn secondary" @click="decode">{{ t('toolbox.encoderDecoder.decode') }}</button>
+        <button class="action-btn secondary" @click="decode">{{ t("toolbox.encoderDecoder.decode") }}</button>
       </div>
 
       <div class="io-box">
         <div class="io-header">
-          <span>{{ t('toolbox.encoderDecoder.output') }}</span>
-          <button class="icon-btn" @click="copy(outputStr)" v-if="outputStr">
+          <span>{{ t("toolbox.encoderDecoder.output") }}</span>
+          <button v-if="outputStr" class="icon-btn" @click="copy(outputStr)">
             <Copy :size="16" />
           </button>
         </div>
-        <textarea 
-          v-model="outputStr" 
-          class="io-textarea output" 
+        <textarea
+          v-model="outputStr"
+          class="io-textarea output"
           readonly
           :placeholder="t('toolbox.encoderDecoder.outputPlaceholder')"
         ></textarea>
-        <div class="error-msg" v-if="errorMsg">{{ errorMsg }}</div>
+        <div v-if="errorMsg" class="error-msg">{{ errorMsg }}</div>
       </div>
     </div>
 
     <!-- Image Base64 Mode -->
     <div v-if="currentMode === 'Image Base64'" class="unified-section">
-      <div 
-        class="drop-zone" 
+      <div
+        class="drop-zone"
         :class="{ 'has-image': imageBase64 }"
-        @click="triggerUpload" 
-        @drop.prevent="onDrop" 
+        @click="triggerUpload"
+        @drop.prevent="onDrop"
         @dragover.prevent
       >
-        <input type="file" ref="fileInput" @change="onFileChange" accept="image/*" hidden />
-        
+        <input ref="fileInput" type="file" accept="image/*" hidden @change="onFileChange" />
+
         <template v-if="imageBase64">
-           <img :src="imageSrc" class="preview-img" />
-           <div class="drop-zone-overlay">
-              <Upload :size="24" class="mb-2" />
-              <span>{{ t('toolbox.encoderDecoder.changeImage') }}</span>
-           </div>
-           <button class="clear-img-btn" @click.stop="clearImage" title="Clear">
-             <Trash2 :size="16" />
-           </button>
+          <img :src="imageSrc" class="preview-img" />
+          <div class="drop-zone-overlay">
+            <Upload :size="24" class="mb-2" />
+            <span>{{ t("toolbox.encoderDecoder.changeImage") }}</span>
+          </div>
+          <button class="clear-img-btn" title="Clear" @click.stop="clearImage">
+            <Trash2 :size="16" />
+          </button>
         </template>
         <template v-else>
-           <div class="drop-zone-empty">
-             <div class="icon-wrapper">
-               <ImageIcon :size="40" class="empty-icon" />
-             </div>
-             <span class="empty-title">{{ t('toolbox.encoderDecoder.uploadHint') }}</span>
-             <span class="empty-sub">{{ t('toolbox.encoderDecoder.pasteBase64Hint') }}</span>
-           </div>
+          <div class="drop-zone-empty">
+            <div class="icon-wrapper">
+              <ImageIcon :size="40" class="empty-icon" />
+            </div>
+            <span class="empty-title">{{ t("toolbox.encoderDecoder.uploadHint") }}</span>
+            <span class="empty-sub">{{ t("toolbox.encoderDecoder.pasteBase64Hint") }}</span>
+          </div>
         </template>
       </div>
 
       <div class="io-box">
         <div class="io-header">
           <span>Base64</span>
-          <button class="icon-btn" @click="copy(imageBase64)" v-if="imageBase64">
+          <button v-if="imageBase64" class="icon-btn" @click="copy(imageBase64)">
             <Copy :size="16" />
           </button>
         </div>
-        <textarea 
-          v-model="imageBase64" 
-          class="io-textarea output" 
+        <textarea
+          v-model="imageBase64"
+          class="io-textarea output"
           :placeholder="t('toolbox.encoderDecoder.pasteBase64Hint')"
         ></textarea>
       </div>
@@ -236,7 +236,7 @@ function getModeLabel(mode: Mode) {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
 .mode-btn {
@@ -259,7 +259,9 @@ function getModeLabel(mode: Mode) {
 .mode-btn.active {
   background: var(--bg-panel);
   color: var(--text-primary);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255,255,255,0.05);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .unified-section {
@@ -270,8 +272,14 @@ function getModeLabel(mode: Mode) {
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(5px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .io-box {
@@ -323,13 +331,18 @@ function getModeLabel(mode: Mode) {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
   resize: vertical;
   outline: none;
-  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
-  box-shadow: inset 0 2px 4px rgba(0,0,0,0.02);
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    transform 0.2s;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.02);
 }
 
 .io-textarea:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15), inset 0 2px 4px rgba(0,0,0,0.02);
+  box-shadow:
+    0 0 0 3px rgba(59, 130, 246, 0.15),
+    inset 0 2px 4px rgba(0, 0, 0, 0.02);
 }
 
 .io-textarea.output {
@@ -424,7 +437,7 @@ function getModeLabel(mode: Mode) {
   border-style: solid;
   border-color: transparent;
   background: var(--bg-panel);
-  box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
 }
 
 .drop-zone-empty {
@@ -444,7 +457,7 @@ function getModeLabel(mode: Mode) {
   align-items: center;
   justify-content: center;
   color: var(--text-secondary);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
   margin-bottom: 4px;
   transition: transform 0.3s;
 }
@@ -469,12 +482,15 @@ function getModeLabel(mode: Mode) {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background-image: linear-gradient(45deg, #eee 25%, transparent 25%), 
-                    linear-gradient(-45deg, #eee 25%, transparent 25%), 
-                    linear-gradient(45deg, transparent 75%, #eee 75%), 
-                    linear-gradient(-45deg, transparent 75%, #eee 75%);
+  background-image:
+    linear-gradient(45deg, #eee 25%, transparent 25%), linear-gradient(-45deg, #eee 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #eee 75%), linear-gradient(-45deg, transparent 75%, #eee 75%);
   background-size: 20px 20px;
-  background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0px;
   background-color: #fff;
   transition: transform 0.3s;
 }
@@ -509,7 +525,7 @@ function getModeLabel(mode: Mode) {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: rgba(0,0,0,0.5);
+  background: rgba(0, 0, 0, 0.5);
   border: none;
   color: white;
   display: flex;
@@ -530,5 +546,7 @@ function getModeLabel(mode: Mode) {
   transform: scale(1.1);
 }
 
-.mb-2 { margin-bottom: 8px; }
+.mb-2 {
+  margin-bottom: 8px;
+}
 </style>

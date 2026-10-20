@@ -1,4 +1,5 @@
 import { getDomain } from "../utils/url.js";
+import { safeFetch } from "../utils/ssrf.js";
 
 export interface PageMetadata {
   title: string;
@@ -14,7 +15,7 @@ function decodeHtml(value: string): string {
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, "\"")
+    .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/\s+/g, " ")
     .trim();
@@ -69,7 +70,8 @@ export async function fetchPageMetadata(url: string): Promise<PageMetadata> {
   const timeout = setTimeout(() => controller.abort(), 10000);
 
   try {
-    const response = await fetch(url, {
+    // 书签 URL 由用户提交，必须经过 SSRF 校验，防止借服务端探测内网资源。
+    const response = await safeFetch(url, {
       signal: controller.signal,
       headers: {
         "user-agent": "Linka/0.1 bookmark organizer",
@@ -85,7 +87,9 @@ export async function fetchPageMetadata(url: string): Promise<PageMetadata> {
     const html = (await response.text()).slice(0, 600000);
     const title = decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
     const description = pickMeta(html, ["description", "og:description", "twitter:description"]);
-    const favicon = html.match(/<link[^>]+(?:rel=["'][^"']*icon[^"']*["'][^>]+href=["']([^"']+)["']|href=["']([^"']+)["'][^>]+rel=["'][^"']*icon[^"']*["'])[^>]*>/i);
+    const favicon = html.match(
+      /<link[^>]+(?:rel=["'][^"']*icon[^"']*["'][^>]+href=["']([^"']+)["']|href=["']([^"']+)["'][^>]+rel=["'][^"']*icon[^"']*["'])[^>]*>/i
+    );
     const coverImage = pickMeta(html, ["og:image", "twitter:image"]);
     const domain = getDomain(url);
     const faviconUrl = absolutize(url, favicon?.[1] ?? favicon?.[2] ?? "") || domainIconUrl(domain);

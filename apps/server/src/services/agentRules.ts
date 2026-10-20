@@ -56,11 +56,13 @@ export function createAgentRule(input: AgentRuleInput) {
   const now = new Date().toISOString();
   const tagsStr = JSON.stringify(input.tags || []);
 
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO agent_rules (
       id, title, rule_type, category, description, content, tags, is_pinned, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  `
+  ).run(
     id,
     input.title.trim(),
     input.ruleType || "agents_md",
@@ -91,22 +93,14 @@ export function updateAgentRule(id: string, input: Partial<AgentRuleInput>) {
   const tagsStr = input.tags ? JSON.stringify(input.tags) : existing.tags;
   const isPinned = input.isPinned !== undefined ? (input.isPinned ? 1 : 0) : existing.is_pinned;
 
-  db.prepare(`
+  db.prepare(
+    `
     UPDATE agent_rules SET
       title = ?, rule_type = ?, category = ?, description = ?,
       content = ?, tags = ?, is_pinned = ?, updated_at = ?
     WHERE id = ?
-  `).run(
-    title,
-    ruleType,
-    category,
-    description,
-    content,
-    tagsStr,
-    isPinned,
-    now,
-    id
-  );
+  `
+  ).run(title, ruleType, category, description, content, tagsStr, isPinned, now, id);
 
   return getAgentRule(id);
 }
@@ -126,8 +120,9 @@ export function getExportFilename(rule: { title: string; ruleType: string }) {
       return ".windsurfrules";
     case "claude_md":
       return "CLAUDE.md";
-    default:
-      const sanitizedTitle = rule.title.replace(/[\/\\?%*:|"<>]/g, "-").trim() || "rule";
+    default: {
+      const sanitizedTitle = rule.title.replace(/[\\/\\?%*:|"<>]/g, "-").trim() || "rule";
       return `${sanitizedTitle}.md`;
+    }
   }
 }

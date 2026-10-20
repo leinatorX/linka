@@ -1,14 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import crypto from "node:crypto";
-import { initializeAuth, verifyUserPassword, getSessionFromRequest, login, clearSessionCookie } from "../services/auth.js";
-import { db } from "../db.js";
+import { initializeAuth, verifyUserPassword, getSessionFromRequest } from "../services/auth.js";
 
 const { mockStmts } = vi.hoisted(() => ({
   mockStmts: {} as Record<string, { get: any; run: any; all: any }>
 }));
 
 export function getMockStmt(queryPart: string) {
-  const key = Object.keys(mockStmts).find(k => k.includes(queryPart));
+  const key = Object.keys(mockStmts).find((k) => k.includes(queryPart));
   if (!key) throw new Error("Query not found: " + queryPart);
   return mockStmts[key];
 }
@@ -20,7 +18,7 @@ vi.mock("../db.js", () => {
         mockStmts[query] = { get: vi.fn(), run: vi.fn(), all: vi.fn() };
       }
       return mockStmts[query];
-    }),
+    })
   };
   return { db: mDb };
 });
@@ -41,16 +39,18 @@ describe("auth.ts", () => {
   describe("Password Hashing & Verification", () => {
     it("should hash password with PBKDF2 and verify successfully", () => {
       let insertedUser: any = null;
-      
+
       const insertStmt = getMockStmt("INSERT INTO users");
       const selectStmt = getMockStmt("ORDER BY created_at ASC LIMIT 1");
 
-      insertStmt.run.mockImplementation((record: any) => { insertedUser = record; });
+      insertStmt.run.mockImplementation((record: any) => {
+        insertedUser = record;
+      });
       selectStmt.get.mockImplementation(() => insertedUser);
 
       // trigger hashPassword
       initializeAuth();
-      
+
       expect(insertStmt.run).toHaveBeenCalled();
       expect(insertedUser).not.toBeNull();
       expect(insertedUser.password_hash).toBeDefined();
@@ -59,7 +59,7 @@ describe("auth.ts", () => {
       // trigger verifyPassword
       const isValid = verifyUserPassword(insertedUser.id, "password123");
       expect(isValid).toBe(true);
-      
+
       const isInvalid = verifyUserPassword(insertedUser.id, "wrongpassword");
       expect(isInvalid).toBe(false);
     });
@@ -94,7 +94,7 @@ describe("auth.ts", () => {
       expect(session?.user.id).toBe("user1");
       expect(session?.user.username).toBe("admin");
     });
-    
+
     it("should return null if session is expired", () => {
       const mockSession = {
         token_hash: "mock_hash",
@@ -105,7 +105,7 @@ describe("auth.ts", () => {
         username: "admin",
         avatar_url: ""
       };
-      
+
       const selectSessionStmt = getMockStmt("INNER JOIN users ON users.id = sessions.user_id");
       const deleteSessionStmt = getMockStmt("DELETE FROM sessions WHERE token_hash");
 

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, watch, computed, onUnmounted } from 'vue';
-import { useI18n } from 'vue-i18n';
-import { Copy } from '@lucide/vue';
-import { useToast } from '../../composables/useToast';
+import { ref, watch, computed, onUnmounted } from "vue";
+import { useI18n } from "vue-i18n";
+import { Copy } from "@lucide/vue";
+import { useToast } from "../../composables/useToast";
 
 const { t } = useI18n();
 const { showToast } = useToast();
@@ -17,7 +17,7 @@ const g = ref(130);
 const b = ref(246);
 const a = ref(1);
 
-const colorInput = ref('#3B82F6');
+const colorInput = ref("#3B82F6");
 
 // Sync flags to prevent watch loops
 let isSyncing = false;
@@ -25,78 +25,115 @@ let isSyncing = false;
 function updateRgbFromHsv() {
   if (isSyncing) return;
   isSyncing = true;
-  
-  let r_out = 0, g_out = 0, b_out = 0;
+
+  let r_out = 0,
+    g_out = 0,
+    b_out = 0;
   if (s.value === 0) {
-    r_out = v.value; g_out = v.value; b_out = v.value;
+    r_out = v.value;
+    g_out = v.value;
+    b_out = v.value;
   } else {
-    let h_val = h.value === 360 ? 0 : h.value / 60;
-    let i = Math.floor(h_val);
-    let f = h_val - i;
-    let p = v.value * (1 - s.value);
-    let q = v.value * (1 - f * s.value);
-    let t_val = v.value * (1 - (1 - f) * s.value);
+    const h_val = h.value === 360 ? 0 : h.value / 60;
+    const i = Math.floor(h_val);
+    const f = h_val - i;
+    const p = v.value * (1 - s.value);
+    const q = v.value * (1 - f * s.value);
+    const t_val = v.value * (1 - (1 - f) * s.value);
     switch (i) {
-      case 0: r_out = v.value; g_out = t_val; b_out = p; break;
-      case 1: r_out = q; g_out = v.value; b_out = p; break;
-      case 2: r_out = p; g_out = v.value; b_out = t_val; break;
-      case 3: r_out = p; g_out = q; b_out = v.value; break;
-      case 4: r_out = t_val; g_out = p; b_out = v.value; break;
-      case 5: r_out = v.value; g_out = p; b_out = q; break;
+      case 0:
+        r_out = v.value;
+        g_out = t_val;
+        b_out = p;
+        break;
+      case 1:
+        r_out = q;
+        g_out = v.value;
+        b_out = p;
+        break;
+      case 2:
+        r_out = p;
+        g_out = v.value;
+        b_out = t_val;
+        break;
+      case 3:
+        r_out = p;
+        g_out = q;
+        b_out = v.value;
+        break;
+      case 4:
+        r_out = t_val;
+        g_out = p;
+        b_out = v.value;
+        break;
+      case 5:
+        r_out = v.value;
+        g_out = p;
+        b_out = q;
+        break;
     }
   }
   r.value = Math.round(r_out * 255);
   g.value = Math.round(g_out * 255);
   b.value = Math.round(b_out * 255);
   updateHexFromRgb();
-  
-  setTimeout(() => isSyncing = false, 0);
+
+  setTimeout(() => (isSyncing = false), 0);
 }
 
 function updateHsvFromRgb() {
   if (isSyncing) return;
   isSyncing = true;
-  
-  let r_norm = r.value / 255;
-  let g_norm = g.value / 255;
-  let b_norm = b.value / 255;
-  let max = Math.max(r_norm, g_norm, b_norm);
-  let min = Math.min(r_norm, g_norm, b_norm);
-  let d = max - min;
-  
+
+  const r_norm = r.value / 255;
+  const g_norm = g.value / 255;
+  const b_norm = b.value / 255;
+  const max = Math.max(r_norm, g_norm, b_norm);
+  const min = Math.min(r_norm, g_norm, b_norm);
+  const d = max - min;
+
   v.value = max;
   s.value = max === 0 ? 0 : d / max;
-  
+
   if (max === min) {
     // Keep original hue if grayscale to prevent cursor jumping to left edge
-    // h.value = 0; 
+    // h.value = 0;
   } else {
     let h_out = 0;
     switch (max) {
-      case r_norm: h_out = (g_norm - b_norm) / d + (g_norm < b_norm ? 6 : 0); break;
-      case g_norm: h_out = (b_norm - r_norm) / d + 2; break;
-      case b_norm: h_out = (r_norm - g_norm) / d + 4; break;
+      case r_norm:
+        h_out = (g_norm - b_norm) / d + (g_norm < b_norm ? 6 : 0);
+        break;
+      case g_norm:
+        h_out = (b_norm - r_norm) / d + 2;
+        break;
+      case b_norm:
+        h_out = (r_norm - g_norm) / d + 4;
+        break;
     }
     h.value = Math.round(h_out * 60);
   }
   updateHexFromRgb();
-  
-  setTimeout(() => isSyncing = false, 0);
+
+  setTimeout(() => (isSyncing = false), 0);
 }
 
 function updateHexFromRgb() {
-  const newHex = '#' + ((1 << 24) + (r.value << 16) + (g.value << 8) + b.value).toString(16).slice(1).toUpperCase();
+  const newHex = "#" + ((1 << 24) + (r.value << 16) + (g.value << 8) + b.value).toString(16).slice(1).toUpperCase();
   if (colorInput.value.toUpperCase() !== newHex.toUpperCase()) {
     colorInput.value = newHex;
   }
 }
 
 function onHexInput() {
-  let hex = colorInput.value;
+  const hex = colorInput.value;
   if (/^#?([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/.test(hex)) {
-    let cleanHex = hex.replace('#', '');
+    let cleanHex = hex.replace("#", "");
     if (cleanHex.length === 3) {
-      cleanHex = cleanHex.split('').map(c => c + c).join('');
+      cleanHex = cleanHex
+        .split("")
+        .map((c) => c + c)
+        .join("");
     }
     r.value = parseInt(cleanHex.substring(0, 2), 16);
     g.value = parseInt(cleanHex.substring(2, 4), 16);
@@ -112,8 +149,8 @@ let isDraggingSv = false;
 function onSvMouseDown(e: MouseEvent) {
   isDraggingSv = true;
   updateSvFromMouse(e);
-  window.addEventListener('mousemove', onSvMouseMove);
-  window.addEventListener('mouseup', onSvMouseUp);
+  window.addEventListener("mousemove", onSvMouseMove);
+  window.addEventListener("mouseup", onSvMouseUp);
 }
 
 function onSvMouseMove(e: MouseEvent) {
@@ -123,8 +160,8 @@ function onSvMouseMove(e: MouseEvent) {
 
 function onSvMouseUp() {
   isDraggingSv = false;
-  window.removeEventListener('mousemove', onSvMouseMove);
-  window.removeEventListener('mouseup', onSvMouseUp);
+  window.removeEventListener("mousemove", onSvMouseMove);
+  window.removeEventListener("mouseup", onSvMouseUp);
 }
 
 function updateSvFromMouse(e: MouseEvent) {
@@ -132,24 +169,24 @@ function updateSvFromMouse(e: MouseEvent) {
   const rect = svBoard.value.getBoundingClientRect();
   let x = e.clientX - rect.left;
   let y = e.clientY - rect.top;
-  
+
   x = Math.max(0, Math.min(x, rect.width));
   y = Math.max(0, Math.min(y, rect.height));
-  
+
   s.value = x / rect.width;
-  v.value = 1 - (y / rect.height);
-  
+  v.value = 1 - y / rect.height;
+
   updateRgbFromHsv();
 }
 
 onUnmounted(() => {
-  window.removeEventListener('mousemove', onSvMouseMove);
-  window.removeEventListener('mouseup', onSvMouseUp);
+  window.removeEventListener("mousemove", onSvMouseMove);
+  window.removeEventListener("mouseup", onSvMouseUp);
 });
 
 // Formats Output
 const hexOutput = computed(() => {
-  return '#' + ((1 << 24) + (r.value << 16) + (g.value << 8) + b.value).toString(16).slice(1).toUpperCase();
+  return "#" + ((1 << 24) + (r.value << 16) + (g.value << 8) + b.value).toString(16).slice(1).toUpperCase();
 });
 
 const rgbOutput = computed(() => {
@@ -161,20 +198,29 @@ const rgbaOutput = computed(() => {
 });
 
 const hslOutput = computed(() => {
-  let r_norm = r.value / 255;
-  let g_norm = g.value / 255;
-  let b_norm = b.value / 255;
+  const r_norm = r.value / 255;
+  const g_norm = g.value / 255;
+  const b_norm = b.value / 255;
 
-  let max = Math.max(r_norm, g_norm, b_norm), min = Math.min(r_norm, g_norm, b_norm);
-  let h_out = 0, s_out = 0, l = (max + min) / 2;
+  const max = Math.max(r_norm, g_norm, b_norm),
+    min = Math.min(r_norm, g_norm, b_norm);
+  let h_out = 0,
+    s_out = 0;
+  const l = (max + min) / 2;
 
   if (max !== min) {
-    let d = max - min;
+    const d = max - min;
     s_out = l > 0.5 ? d / (2 - max - min) : d / (max + min);
     switch (max) {
-      case r_norm: h_out = (g_norm - b_norm) / d + (g_norm < b_norm ? 6 : 0); break;
-      case g_norm: h_out = (b_norm - r_norm) / d + 2; break;
-      case b_norm: h_out = (r_norm - g_norm) / d + 4; break;
+      case r_norm:
+        h_out = (g_norm - b_norm) / d + (g_norm < b_norm ? 6 : 0);
+        break;
+      case g_norm:
+        h_out = (b_norm - r_norm) / d + 2;
+        break;
+      case b_norm:
+        h_out = (r_norm - g_norm) / d + 4;
+        break;
     }
     h_out /= 6;
   }
@@ -183,66 +229,119 @@ const hslOutput = computed(() => {
 
 function copy(text: string) {
   navigator.clipboard.writeText(text);
-  showToast(t('toolbox.colorConverter.copied'));
+  showToast(t("toolbox.colorConverter.copied"));
 }
 </script>
 
 <template>
   <div class="color-tool">
     <div class="picker-section">
-      
       <!-- Embedded SV Picker -->
       <div class="picker-left">
-        <div class="sv-board" ref="svBoard" @mousedown="onSvMouseDown" :style="{ backgroundColor: `hsl(${h}, 100%, 50%)` }">
+        <div
+          ref="svBoard"
+          class="sv-board"
+          :style="{ backgroundColor: `hsl(${h}, 100%, 50%)` }"
+          @mousedown="onSvMouseDown"
+        >
           <div class="sv-white"></div>
           <div class="sv-black"></div>
           <div class="sv-cursor" :style="{ left: `${s * 100}%`, top: `${(1 - v) * 100}%` }"></div>
         </div>
-        
+
         <div class="picker-controls">
           <div class="preview-circle">
             <div class="color-fill" :style="{ backgroundColor: rgbaOutput }"></div>
           </div>
           <div class="picker-hue-wrap">
-            <input type="range" min="0" max="360" v-model.number="h" @input="updateRgbFromHsv" class="custom-slider hue-slider" />
+            <input
+              v-model.number="h"
+              type="range"
+              min="0"
+              max="360"
+              class="custom-slider hue-slider"
+              @input="updateRgbFromHsv"
+            />
           </div>
         </div>
       </div>
-      
+
       <div class="input-controls">
         <div class="control-row hex-row">
           <label>HEX</label>
-          <input type="text" v-model="colorInput" @input="onHexInput" class="c-input hex-input" spellcheck="false" />
+          <input v-model="colorInput" type="text" class="c-input hex-input" spellcheck="false" @input="onHexInput" />
         </div>
-        
+
         <div class="sliders">
           <div class="slider-group">
             <label>R</label>
             <div class="slider-track-wrap">
-              <input type="range" min="0" max="255" v-model.number="r" @input="updateHsvFromRgb" class="custom-slider r-slider" />
+              <input
+                v-model.number="r"
+                type="range"
+                min="0"
+                max="255"
+                class="custom-slider r-slider"
+                @input="updateHsvFromRgb"
+              />
             </div>
-            <input type="number" min="0" max="255" v-model.number="r" @input="updateHsvFromRgb" class="c-input num-input" />
+            <input
+              v-model.number="r"
+              type="number"
+              min="0"
+              max="255"
+              class="c-input num-input"
+              @input="updateHsvFromRgb"
+            />
           </div>
           <div class="slider-group">
             <label>G</label>
             <div class="slider-track-wrap">
-              <input type="range" min="0" max="255" v-model.number="g" @input="updateHsvFromRgb" class="custom-slider g-slider" />
+              <input
+                v-model.number="g"
+                type="range"
+                min="0"
+                max="255"
+                class="custom-slider g-slider"
+                @input="updateHsvFromRgb"
+              />
             </div>
-            <input type="number" min="0" max="255" v-model.number="g" @input="updateHsvFromRgb" class="c-input num-input" />
+            <input
+              v-model.number="g"
+              type="number"
+              min="0"
+              max="255"
+              class="c-input num-input"
+              @input="updateHsvFromRgb"
+            />
           </div>
           <div class="slider-group">
             <label>B</label>
             <div class="slider-track-wrap">
-              <input type="range" min="0" max="255" v-model.number="b" @input="updateHsvFromRgb" class="custom-slider b-slider" />
+              <input
+                v-model.number="b"
+                type="range"
+                min="0"
+                max="255"
+                class="custom-slider b-slider"
+                @input="updateHsvFromRgb"
+              />
             </div>
-            <input type="number" min="0" max="255" v-model.number="b" @input="updateHsvFromRgb" class="c-input num-input" />
+            <input
+              v-model.number="b"
+              type="number"
+              min="0"
+              max="255"
+              class="c-input num-input"
+              @input="updateHsvFromRgb"
+            />
           </div>
           <div class="slider-group">
             <label>A</label>
             <div class="slider-track-wrap alpha-track-wrap" :style="{ '--rgb': `${r}, ${g}, ${b}` }">
-              <input type="range" min="0" max="1" step="0.01" v-model.number="a" class="custom-slider a-slider" />
+              <input v-model.number="a" type="range" min="0" max="1" step="0.01" class="custom-slider a-slider" />
             </div>
-            <input type="number" min="0" max="1" step="0.01" v-model.number="a" class="c-input num-input" />
+            <input v-model.number="a" type="number" min="0" max="1" step="0.01" class="c-input num-input" />
           </div>
         </div>
       </div>
@@ -305,7 +404,9 @@ function copy(text: string) {
   border-radius: 8px;
   overflow: hidden;
   cursor: crosshair;
-  box-shadow: inset 0 2px 4px rgba(0,0,0,0.1), 0 0 0 1px rgba(255,255,255,0.05);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.1),
+    0 0 0 1px rgba(255, 255, 255, 0.05);
   background-color: #f00; /* fallback */
   transition: background-color 0.1s;
 }
@@ -313,13 +414,13 @@ function copy(text: string) {
 .sv-white {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to right, #fff, rgba(255,255,255,0));
+  background: linear-gradient(to right, #fff, rgba(255, 255, 255, 0));
 }
 
 .sv-black {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to top, #000, rgba(0,0,0,0));
+  background: linear-gradient(to top, #000, rgba(0, 0, 0, 0));
 }
 
 .sv-cursor {
@@ -328,7 +429,9 @@ function copy(text: string) {
   height: 14px;
   border-radius: 50%;
   border: 2px solid #fff;
-  box-shadow: 0 0 2px rgba(0,0,0,0.5), inset 0 0 1px rgba(0,0,0,0.3);
+  box-shadow:
+    0 0 2px rgba(0, 0, 0, 0.5),
+    inset 0 0 1px rgba(0, 0, 0, 0.3);
   transform: translate(-50%, -50%);
   pointer-events: none;
   z-index: 2;
@@ -346,13 +449,16 @@ function copy(text: string) {
   border-radius: 50%;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  box-shadow: inset 0 1px 3px rgba(0,0,0,0.1);
-  background-image: linear-gradient(45deg, #ccc 25%, transparent 25%), 
-                    linear-gradient(-45deg, #ccc 25%, transparent 25%), 
-                    linear-gradient(45deg, transparent 75%, #ccc 75%), 
-                    linear-gradient(-45deg, transparent 75%, #ccc 75%);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.1);
+  background-image:
+    linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ccc 75%), linear-gradient(-45deg, transparent 75%, #ccc 75%);
   background-size: 10px 10px;
-  background-position: 0 0, 0 5px, 5px -5px, -5px 0px;
+  background-position:
+    0 0,
+    0 5px,
+    5px -5px,
+    -5px 0px;
   background-color: #fff;
   flex-shrink: 0;
 }
@@ -414,7 +520,8 @@ function copy(text: string) {
   gap: 16px;
 }
 
-.control-row label, .slider-group label {
+.control-row label,
+.slider-group label {
   font-weight: 600;
   font-size: 14px;
   width: 32px;
@@ -491,38 +598,59 @@ function copy(text: string) {
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.r-slider::-webkit-slider-runnable-track { background: linear-gradient(to right, #000, #ff0000); }
-.g-slider::-webkit-slider-runnable-track { background: linear-gradient(to right, #000, #00ff00); }
-.b-slider::-webkit-slider-runnable-track { background: linear-gradient(to right, #000, #0000ff); }
+.r-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, #000, #ff0000);
+}
+.g-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, #000, #00ff00);
+}
+.b-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, #000, #0000ff);
+}
 
-.r-slider::-moz-range-track { background: linear-gradient(to right, #000, #ff0000); }
-.g-slider::-moz-range-track { background: linear-gradient(to right, #000, #00ff00); }
-.b-slider::-moz-range-track { background: linear-gradient(to right, #000, #0000ff); }
+.r-slider::-moz-range-track {
+  background: linear-gradient(to right, #000, #ff0000);
+}
+.g-slider::-moz-range-track {
+  background: linear-gradient(to right, #000, #00ff00);
+}
+.b-slider::-moz-range-track {
+  background: linear-gradient(to right, #000, #0000ff);
+}
 
 .alpha-track-wrap {
   border-radius: 4px;
-  background-image: linear-gradient(45deg, #555 25%, transparent 25%), 
-                    linear-gradient(-45deg, #555 25%, transparent 25%), 
-                    linear-gradient(45deg, transparent 75%, #555 75%), 
-                    linear-gradient(-45deg, transparent 75%, #555 75%);
+  background-image:
+    linear-gradient(45deg, #555 25%, transparent 25%), linear-gradient(-45deg, #555 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #555 75%), linear-gradient(-45deg, transparent 75%, #555 75%);
   background-size: 10px 10px;
-  background-position: 0 0, 0 5px, 5px -5px, -5px 0px;
+  background-position:
+    0 0,
+    0 5px,
+    5px -5px,
+    -5px 0px;
   background-color: #333;
   position: relative;
   height: 8px;
   align-self: center;
-  border: 1px solid rgba(255,255,255,0.1);
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 .alpha-track-wrap::after {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0;
   border-radius: 4px;
   background: linear-gradient(to right, transparent, rgb(var(--rgb)));
   pointer-events: none;
 }
-.a-slider::-webkit-slider-runnable-track { background: transparent; border: none; }
-.a-slider::-moz-range-track { background: transparent; border: none; }
+.a-slider::-webkit-slider-runnable-track {
+  background: transparent;
+  border: none;
+}
+.a-slider::-moz-range-track {
+  background: transparent;
+  border: none;
+}
 
 .custom-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -531,7 +659,7 @@ function copy(text: string) {
   border-radius: 50%;
   background: #ffffff;
   border: 2px solid #ddd;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
   cursor: grab;
   margin-top: -6px;
   transition: transform 0.1s;
@@ -548,7 +676,7 @@ function copy(text: string) {
   border-radius: 50%;
   background: #ffffff;
   border: 2px solid #ddd;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
   cursor: grab;
   transition: transform 0.1s;
 }
@@ -585,7 +713,9 @@ function copy(text: string) {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  transition: border-color 0.2s, transform 0.2s;
+  transition:
+    border-color 0.2s,
+    transform 0.2s;
 }
 
 .format-item:hover {

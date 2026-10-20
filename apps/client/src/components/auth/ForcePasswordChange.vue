@@ -1,0 +1,137 @@
+<script setup lang="ts">
+// 强制改密页面：账号仍在使用初始口令时展示，完成改密前无法进入主界面。
+import { Eye, EyeOff, Loader2, ShieldAlert } from "@lucide/vue";
+import { ref } from "vue";
+import { useI18n } from "vue-i18n";
+
+defineProps<{
+  username: string;
+  message: string;
+  isSaving: boolean;
+}>();
+
+const emit = defineEmits<{
+  submit: [payload: { currentPassword: string; newPassword: string }];
+}>();
+
+const { t } = useI18n();
+
+const currentPassword = ref("");
+const newPassword = ref("");
+const confirmPassword = ref("");
+const showCurrent = ref(false);
+const showNew = ref(false);
+const localError = ref("");
+
+function handleSubmit() {
+  localError.value = "";
+
+  if (!currentPassword.value) {
+    localError.value = t("auth.force.currentRequired");
+    return;
+  }
+
+  if (!newPassword.value) {
+    localError.value = t("auth.force.newRequired");
+    return;
+  }
+
+  if (newPassword.value !== confirmPassword.value) {
+    localError.value = t("auth.force.mismatch");
+    return;
+  }
+
+  if (newPassword.value.length < 6) {
+    localError.value = t("auth.force.tooShort");
+    return;
+  }
+
+  emit("submit", {
+    currentPassword: currentPassword.value,
+    newPassword: newPassword.value
+  });
+}
+</script>
+
+<template>
+  <main class="login-shell">
+    <section class="login-panel">
+      <div class="login-brand">
+        <div class="login-logo-wrap">
+          <img class="login-logo" src="/logo.svg" alt="" />
+        </div>
+        <div>
+          <h1>Linka</h1>
+          <p>{{ t("auth.force.desc") }}</p>
+        </div>
+      </div>
+
+      <div class="login-defaults">
+        <ShieldAlert :size="16" />
+        <span>{{ t("auth.force.notice") }}</span>
+      </div>
+
+      <form class="login-form" @submit.prevent="handleSubmit">
+        <label>
+          <span>{{ t("auth.username") }}</span>
+          <input :value="username" disabled autocomplete="username" />
+        </label>
+        <label>
+          <span>{{ t("auth.force.currentPassword") }}</span>
+          <div class="login-password-field">
+            <input
+              v-model="currentPassword"
+              :type="showCurrent ? 'text' : 'password'"
+              autocomplete="current-password"
+              :placeholder="t('auth.force.currentPlaceholder')"
+            />
+            <button
+              type="button"
+              :title="showCurrent ? t('auth.hidePassword') : t('auth.showPassword')"
+              @click="showCurrent = !showCurrent"
+            >
+              <EyeOff v-if="showCurrent" :size="16" />
+              <Eye v-else :size="16" />
+            </button>
+          </div>
+        </label>
+        <label>
+          <span>{{ t("auth.force.newPassword") }}</span>
+          <div class="login-password-field">
+            <input
+              v-model="newPassword"
+              :type="showNew ? 'text' : 'password'"
+              autocomplete="new-password"
+              :placeholder="t('auth.force.newPlaceholder')"
+            />
+            <button
+              type="button"
+              :title="showNew ? t('auth.hidePassword') : t('auth.showPassword')"
+              @click="showNew = !showNew"
+            >
+              <EyeOff v-if="showNew" :size="16" />
+              <Eye v-else :size="16" />
+            </button>
+          </div>
+        </label>
+        <label>
+          <span>{{ t("auth.force.confirmPassword") }}</span>
+          <input
+            v-model="confirmPassword"
+            type="password"
+            autocomplete="new-password"
+            :placeholder="t('auth.force.confirmPlaceholder')"
+          />
+        </label>
+
+        <button class="btn-primary login-submit" :disabled="isSaving" type="submit">
+          <Loader2 v-if="isSaving" class="spin" :size="18" />
+          <ShieldAlert v-else :size="18" />
+          <span>{{ t("auth.force.submit") }}</span>
+        </button>
+        <p v-if="localError" class="login-message">{{ localError }}</p>
+        <p v-else-if="message" class="login-message">{{ message }}</p>
+      </form>
+    </section>
+  </main>
+</template>

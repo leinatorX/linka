@@ -1,22 +1,22 @@
 export default {
   resourceLibrary: {
     copyField: "複製 {field}",
-    "back": "返回列表",
-    "detail": "查看詳情",
-    "copied": "已複製",
-    "copyUsername": "複製帳號",
-    "copyPassword": "複製密碼",
-    "copyKey": "複製 Key",
-    "copyId": "複製 ID",
-    "copySecret": "複製 Secret",
-    "emptyField": "此欄位為空，未複製",
-    "selectRule": "未選擇規則",
-    "selectRuleDesc": "從左側列表選擇一條規則查看詳情",
-    "selectCredential": "未選擇憑證",
-    "selectCredentialDesc": "從左側列表選擇一項查看詳情",
-    "idleHint": "閒置 15 分鐘自動鎖定",
-    "discard": "放棄尚未儲存的編輯？"
-},
+    back: "返回列表",
+    detail: "查看詳情",
+    copied: "已複製",
+    copyUsername: "複製帳號",
+    copyPassword: "複製密碼",
+    copyKey: "複製 Key",
+    copyId: "複製 ID",
+    copySecret: "複製 Secret",
+    emptyField: "此欄位為空，未複製",
+    selectRule: "未選擇規則",
+    selectRuleDesc: "從左側列表選擇一條規則查看詳情",
+    selectCredential: "未選擇憑證",
+    selectCredentialDesc: "從左側列表選擇一項查看詳情",
+    idleHint: "閒置 15 分鐘自動鎖定",
+    discard: "放棄尚未儲存的編輯？"
+  },
   common: {
     save: "儲存",
     cancel: "取消",
@@ -24,7 +24,7 @@ export default {
     delete: "刪除",
     edit: "編輯",
     success: "成功",
-    error: "錯誤",
+    error: "錯誤"
   },
   auth: {
     checkingStatus: "正在檢查登入狀態...",
@@ -38,6 +38,21 @@ export default {
     rememberUsername: "記住使用者名稱",
     autoLogin: "自動登入",
     loginBtn: "登入",
+    force: {
+      desc: "當前帳號仍在使用初始密碼，請先設定新密碼。",
+      notice: "為了帳號安全，必須修改初始密碼後才能繼續使用 Linka。",
+      currentPassword: "目前密碼",
+      currentPlaceholder: "請輸入初始密碼",
+      newPassword: "新密碼",
+      newPlaceholder: "至少 6 碼",
+      confirmPassword: "確認新密碼",
+      confirmPlaceholder: "再次輸入新密碼",
+      currentRequired: "請輸入目前密碼。",
+      newRequired: "請輸入新密碼。",
+      mismatch: "兩次輸入的新密碼不一致。",
+      tooShort: "新密碼至少需要 6 碼。",
+      submit: "設定新密碼"
+    }
   },
   settings: {
     title: "系統設定",
@@ -47,7 +62,7 @@ export default {
       account: "帳號安全",
       categories: "分類管理",
       bookmarks: "書籤管理",
-      ai: "智能體設定",
+      ai: "智能體設定"
     },
     general: {
       title: "一般設定",
@@ -75,7 +90,7 @@ export default {
       searchApiKeyPlaceholder: "請輸入搜尋引擎 API 金鑰",
       searchBaseUrl: "SearXNG 網址",
       searchBaseUrlPlaceholder: "例如：https://searxng.example.com",
-      searchMaxResults: "最大結果數",
+      searchMaxResults: "最大結果數"
     },
     account: {
       title: "帳號安全",
@@ -94,7 +109,7 @@ export default {
       newPasswordPlaceholder: "不修改密碼可留空",
       confirmPassword: "確認新密碼",
       confirmPasswordPlaceholder: "再次輸入新密碼",
-      saveAccount: "儲存帳號",
+      saveAccount: "儲存帳號"
     },
     categories: {
       title: "分類管理",
@@ -103,7 +118,7 @@ export default {
       add: "新增",
       dragSort: "拖曳排序",
       save: "儲存",
-      delete: "刪除",
+      delete: "刪除"
     },
     bookmarks: {
       title: "書籤管理",
@@ -126,7 +141,7 @@ export default {
       summaryPlaceholder: "可選，用於書籤卡片展示；留空則使用網頁原始描述或顯示暫無摘要",
       iconLink: "圖示連結",
       uncategorized: "未分類",
-      saveChanges: "儲存修改",
+      saveChanges: "儲存修改"
     },
     ai: {
       title: "供應商管理",
@@ -181,7 +196,7 @@ export default {
       cancel: "取消",
       save: "儲存",
       confirmDelete: "確認刪除",
-      deleteWarning: "確定要刪除該供應商嗎？刪除後所有相關的模型設定和 API 金鑰將被清除，此操作無法復原。",
+      deleteWarning: "確定要刪除該供應商嗎？刪除後所有相關的模型設定和 API 金鑰將被清除，此操作無法復原。"
     }
   },
   assistant: {
@@ -254,7 +269,7 @@ export default {
     searchPlaceholder: "搜尋書籤...",
     viewCurrent: "查看目前書籤",
     viewArchived: "查看封存",
-    settingsPrefix: "設定：",
+    settingsPrefix: "設定："
   },
   toolbox: {
     title: "工具箱",
@@ -317,7 +332,8 @@ export default {
       copied: "已複製",
       copy: "複製",
       failed: "翻譯失敗",
-      prompt: "你是一個專業的翻譯引擎。請將以下文本翻譯為 {lang}。\n要求：\n1. 只返回翻譯結果，不要任何解釋說明。\n2. 保持原意和語氣。\n3. 專有名詞保留原樣。\n\n待翻譯文本：\n{text}"
+      prompt:
+        "你是一個專業的翻譯引擎。請將以下文本翻譯為 {lang}。\n要求：\n1. 只返回翻譯結果，不要任何解釋說明。\n2. 保持原意和語氣。\n3. 專有名詞保留原樣。\n\n待翻譯文本：\n{text}"
     },
     aspectRatio: {
       vertical: "(直向)",

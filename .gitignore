@@ -6,3 +6,6 @@ data
 *.log
 .DS_Store
 .claude/
+
+# husky 自动生成的引导脚本，由 prepare 钩子重建，不纳入版本管理。
+.husky/_

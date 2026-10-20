@@ -14,6 +14,10 @@ export interface AppConfig {
   defaultUsername: string;
   defaultPassword: string;
   enableDocs: boolean;
+  /** 允许跨域访问的来源白名单；含 "*" 表示不限制。 */
+  allowedOrigins: string[];
+  /** 是否信任反向代理透传的 X-Forwarded-For，决定限流取到的客户端 IP 是否准确。 */
+  trustProxy: boolean;
 }
 
 function findWorkspaceRoot(startDir: string) {
@@ -23,7 +27,10 @@ function findWorkspaceRoot(startDir: string) {
     const packageJsonPath = path.join(currentDir, "package.json");
 
     if (fs.existsSync(packageJsonPath)) {
-      const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8")) as { name?: string; workspaces?: unknown };
+      const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8")) as {
+        name?: string;
+        workspaces?: unknown;
+      };
 
       if (packageJson.name === "linka" && Array.isArray(packageJson.workspaces)) {
         return currentDir;
@@ -58,6 +65,45 @@ function resolveEnableDocs() {
   return process.env.NODE_ENV !== "production";
 }
 
+/**
+ * 解析跨域白名单。
+ * 默认放行本机开发端口、应用自身地址以及浏览器扩展来源（扩展 ID 不可预知，只能按前缀放行）；
+ * 部署到反向代理后可通过 LINKA_ALLOWED_ORIGINS 精确指定公网域名。
+ */
+function resolveAllowedOrigins() {
+  const raw = process.env.LINKA_ALLOWED_ORIGINS;
+  if (typeof raw === "string" && raw.trim()) {
+    return raw
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  const defaults = [
+    "chrome-extension://",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3030",
+    "http://127.0.0.1:3030"
+  ];
+
+  try {
+    const appOrigin = new URL(process.env.LINKA_APP_URL ?? "http://localhost:3030").origin;
+    if (!defaults.includes(appOrigin)) {
+      defaults.push(appOrigin);
+    }
+  } catch {
+    // LINKA_APP_URL 非法时忽略，保留默认白名单即可。
+  }
+
+  return defaults;
+}
+
+function resolveTrustProxy() {
+  const raw = process.env.LINKA_TRUST_PROXY;
+  return typeof raw === "string" && ["1", "true", "yes", "on"].includes(raw.trim().toLowerCase());
+}
+
 export const config: AppConfig = {
   port: Number(process.env.LINKA_PORT ?? 3030),
   host: process.env.LINKA_HOST ?? "0.0.0.0",
@@ -69,5 +115,7 @@ export const config: AppConfig = {
   apiToken: process.env.LINKA_API_TOKEN ?? "",
   defaultUsername: process.env.LINKA_DEFAULT_USERNAME ?? "admin",
   defaultPassword: process.env.LINKA_DEFAULT_PASSWORD ?? "linka123456",
-  enableDocs: resolveEnableDocs()
+  enableDocs: resolveEnableDocs(),
+  allowedOrigins: resolveAllowedOrigins(),
+  trustProxy: resolveTrustProxy()
 };

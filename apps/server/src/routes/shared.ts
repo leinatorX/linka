@@ -1,24 +1,15 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { config } from "../config.js";
-import { generateAssistantConversationTitle, generateAssistantReply, generateAssistantToolResultReply, planAssistantToolCall, streamAssistantReply, testAiConnection, streamGenericChat } from "../services/ai.js";
-import type { AssistantAttachment } from "../services/ai.js";
-import { addAssistantMessage, buildConversationContext, createAssistantConversation, deleteAssistantConversations, ensureAssistantConversation, getAssistantConversation, listAssistantConversations, updateAssistantConversationAutoTitle, updateAssistantConversationTitle } from "../services/assistant.js";
-import { executeAssistantToolPlan, inferAssistantToolPlan, getAssistantNativeOpenAiTools, getAssistantNativeAnthropicTools } from "../services/assistantTools.js";
-import { clearSessionCookie, getSessionFromRequest, login, logout, requireAuth, updateAvatar, updateCredentials, verifyUserPassword } from "../services/auth.js";
-import { createBookmark, deleteBookmark, getBookmarkById, listBookmarks, updateBookmark } from "../services/bookmarks.js";
-import { createCategory, deleteCategory, listCategories, reorderCategories, updateCategory } from "../services/categories.js";
-import { getPublicAiSettings, getProviderApiKey, getActiveAiConfig, reorderAiProviders, saveAiSettings } from "../services/settings.js";
-import { getPublicWeatherSettings, saveWeatherSettings, fetchCurrentWeather } from "../services/weather.js";
-import { getPublicSearchSettings, isSearchEnabled, saveSearchSettings } from "../services/webSearch.js";
-import {
-  createVaultItem, deleteVaultItem, getVaultItemDetail, getVaultKeyFromToken, getVaultStatus, listVaultItems, lockVault, resetVault, setupVaultMasterPassword, unlockVault, updateVaultItem
-} from "../services/vault.js";
-import {
-  createAgentRule, deleteAgentRule, getAgentRule, getExportFilename, listAgentRules, updateAgentRule
-} from "../services/agentRules.js";
-import { isValidUrl } from "../utils/url.js";
+import { generateAssistantToolResultReply, planAssistantToolCall } from "../services/ai.js";
+import { executeAssistantToolPlan, inferAssistantToolPlan } from "../services/assistantTools.js";
+import { getSessionFromRequest } from "../services/auth.js";
+import { listBookmarks } from "../services/bookmarks.js";
+import { isSearchEnabled } from "../services/webSearch.js";
+import { aiUserLimiter, apiUserLimiter, loginAccountLimiter, loginIpLimiter } from "../services/rateLimit.js";
 
+// 限流桶对外暴露，便于各路由模块直接使用。
+export { aiUserLimiter, apiUserLimiter, loginAccountLimiter, loginIpLimiter };
 
 // 将 Zod 格式 schema 转换为 Fastify 原生 JSON Schema，保证 Swagger 能渲染出请求参数模型
 export function zodToJSON(schema: any): any {
@@ -204,6 +195,33 @@ export function hasValidApiToken(request: FastifyRequest) {
   return auth.replace(/^Bearer\s+/i, "") === config.apiToken;
 }
 
+/**
+ * AI 类接口的独立限流守卫。
+ * 与通用 API 桶分开计数：AI 调用耗时长、消耗模型额度，需要更严格的阈值；
+ * 同时放行持有外部 API Token 的调用，避免影响扩展等外部集成。
+ *
+ * 注意：该守卫必须保持为 async。Fastify 5 下同步 preHandler 与直接写
+ * reply.raw 的 SSE 路由组合会导致请求挂起（inject 场景下表现为用例超时），
+ * 改写为同步函数会破坏流式接口。
+ */
+export async function aiRateLimitGuard(request: FastifyRequest, reply: FastifyReply) {
+  if (hasValidApiToken(request)) {
+    return;
+  }
+
+  const session = getSessionFromRequest(request);
+  if (!session) {
+    await reply.code(401).send({ message: "请先登录" });
+    return;
+  }
+
+  const limit = aiUserLimiter.check(session.user.id);
+  if (!limit.allowed) {
+    reply.header("Retry-After", String(limit.retryAfterSeconds));
+    await reply.code(429).send({ message: `AI 调用过于频繁，请 ${limit.retryAfterSeconds} 秒后再试。` });
+  }
+}
+
 export function writeSse(raw: FastifyReply["raw"], event: string, data: unknown) {
   raw.write(`event: ${event}\n`);
   raw.write(`data: ${JSON.stringify(data)}\n\n`);
@@ -218,11 +236,7 @@ export function assistantMultimodalUnavailableMessage() {
 }
 
 export function assistantWebContextFallbackMessage(webContext: string) {
-  return [
-    "搜索已完成，但当前 AI 模型在整理搜索结果时失败。先把原始搜索结果给你：",
-    "",
-    webContext
-  ].join("\n");
+  return ["搜索已完成，但当前 AI 模型在整理搜索结果时失败。先把原始搜索结果给你：", "", webContext].join("\n");
 }
 
 export function assistantErrorMessage(error: unknown, hasAttachments = false) {
@@ -236,7 +250,10 @@ export function assistantErrorMessage(error: unknown, hasAttachments = false) {
     return assistantModelUnavailableMessage();
   }
 
-  if (hasAttachments && /new_sensitive|image is sensitive|content.*sensitive|内容安全|安全策略|\(1026\)|1026/i.test(message)) {
+  if (
+    hasAttachments &&
+    /new_sensitive|image is sensitive|content.*sensitive|内容安全|安全策略|\(1026\)|1026/i.test(message)
+  ) {
     return "这张图片被当前模型服务的内容安全策略拦截了，所以没有进入视觉理解流程。请换一张图片，或改用安全策略不同的视觉模型后重试。";
   }
 
@@ -263,17 +280,26 @@ export function isExplicitLocalAssistantSearch(message: string) {
   return /(书签|收藏|收藏夹|分类|Linka|本地|已保存|已收录)/i.test(message);
 }
 
-export function extractWebSearchFallbackQuery(message: string, toolPlan: Awaited<ReturnType<typeof planAssistantToolCall>> | ReturnType<typeof inferAssistantToolPlan>) {
-  if (!toolPlan || toolPlan.tool !== "list_bookmarks" || !isSearchEnabled() || isExplicitLocalAssistantSearch(message)) {
+export function extractWebSearchFallbackQuery(
+  message: string,
+  toolPlan: Awaited<ReturnType<typeof planAssistantToolCall>> | ReturnType<typeof inferAssistantToolPlan>
+) {
+  if (
+    !toolPlan ||
+    toolPlan.tool !== "list_bookmarks" ||
+    !isSearchEnabled() ||
+    isExplicitLocalAssistantSearch(message)
+  ) {
     return "";
   }
 
   const args = toolPlan.arguments ?? {};
-  const query = typeof args.q === "string" && args.q.trim()
-    ? args.q.trim()
-    : typeof args.query === "string" && args.query.trim()
-      ? args.query.trim()
-      : message.trim();
+  const query =
+    typeof args.q === "string" && args.q.trim()
+      ? args.q.trim()
+      : typeof args.query === "string" && args.query.trim()
+        ? args.query.trim()
+        : message.trim();
 
   return query;
 }
@@ -307,7 +333,9 @@ export function findAssistantBookmarkCandidates(message: string) {
       bookmark.url,
       bookmark.summary,
       bookmark.description
-    ].map((value) => value.trim().toLowerCase()).filter((value) => value.length >= 2);
+    ]
+      .map((value) => value.trim().toLowerCase())
+      .filter((value) => value.length >= 2);
 
     if (searchableValues.some((value) => normalizedMessage.includes(value))) {
       byId.set(bookmark.id, bookmark);
@@ -321,7 +349,10 @@ export function findAssistantBookmarkCandidates(message: string) {
   return [...byId.values()];
 }
 
-export async function renderAssistantToolMessage(message: string, toolResult: Awaited<ReturnType<typeof executeAssistantToolPlan>>) {
+export async function renderAssistantToolMessage(
+  message: string,
+  toolResult: Awaited<ReturnType<typeof executeAssistantToolPlan>>
+) {
   if (!toolResult) {
     return "";
   }
@@ -343,20 +374,28 @@ export async function renderAssistantToolMessage(message: string, toolResult: Aw
   }
 }
 
-export async function maybeExecuteWebSearchFallback(message: string, toolPlan: Awaited<ReturnType<typeof planAssistantToolCall>> | ReturnType<typeof inferAssistantToolPlan>, toolResult: Awaited<ReturnType<typeof executeAssistantToolPlan>>) {
-  const query = toolResult?.type === "search_results" && !toolResult.results?.length
-    ? extractWebSearchFallbackQuery(message, toolPlan)
-    : "";
+export async function maybeExecuteWebSearchFallback(
+  message: string,
+  toolPlan: Awaited<ReturnType<typeof planAssistantToolCall>> | ReturnType<typeof inferAssistantToolPlan>,
+  toolResult: Awaited<ReturnType<typeof executeAssistantToolPlan>>
+) {
+  const query =
+    toolResult?.type === "search_results" && !toolResult.results?.length
+      ? extractWebSearchFallbackQuery(message, toolPlan)
+      : "";
 
   if (!query) {
     return null;
   }
 
-  return executeAssistantToolPlan({
-    tool: "web_search",
-    arguments: { query },
-    confidence: 1,
-    requiresConfirmation: false,
-    reason: "本地书签搜索无结果，自动改为联网搜索。"
-  }, message);
+  return executeAssistantToolPlan(
+    {
+      tool: "web_search",
+      arguments: { query },
+      confidence: 1,
+      requiresConfirmation: false,
+      reason: "本地书签搜索无结果，自动改为联网搜索。"
+    },
+    message
+  );
 }

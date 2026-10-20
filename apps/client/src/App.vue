@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import AppTopbar from "./components/AppTopbar.vue";
 import LoginPage from "./components/auth/LoginPage.vue";
+import ForcePasswordChange from "./components/auth/ForcePasswordChange.vue";
 import AssistantPanel from "./components/assistant/AssistantPanel.vue";
 import BookmarkLibrary from "./components/bookmarks/BookmarkLibrary.vue";
 import ToastContainer from "./components/common/ToastContainer.vue";
@@ -68,7 +69,8 @@ const {
   signIn,
   signOut,
   saveAvatar,
-  saveAccount
+  saveAccount,
+  changePassword
 } = useAuth();
 
 let addAssistantNotice: (message: string) => void = () => {};
@@ -290,7 +292,15 @@ function clearModelTestResult(modelId: string) {
 
 async function handleLogin() {
   const user = await signIn();
-  if (user) {
+  // 仍使用初始口令时先进入强制改密流程，暂不拉取业务数据。
+  if (user && !user.mustChangePassword) {
+    await initializeAppData();
+  }
+}
+
+async function handleForcePasswordChange(payload: { currentPassword: string; newPassword: string }) {
+  const changed = await changePassword(payload);
+  if (changed) {
     await initializeAppData();
   }
 }
@@ -307,7 +317,7 @@ async function handleLogout() {
 
 onMounted(async () => {
   await loadCurrentUser();
-  if (authUser.value) {
+  if (authUser.value && !authUser.value.mustChangePassword) {
     await initializeAppData();
   }
   document.addEventListener("click", closeDropdowns);
@@ -332,7 +342,7 @@ onUnmounted(() => {
 <template>
   <div v-if="authLoading" class="auth-loading">
     <img src="/logo.svg" alt="" />
-    <span>{{ t('auth.checkingStatus') }}</span>
+    <span>{{ t("auth.checkingStatus") }}</span>
   </div>
 
   <LoginPage
@@ -344,6 +354,14 @@ onUnmounted(() => {
     :message="loginMessage"
     :is-saving="isLoginSaving"
     @submit="handleLogin"
+  />
+
+  <ForcePasswordChange
+    v-else-if="authUser.mustChangePassword"
+    :username="authUser.username"
+    :message="accountMessage"
+    :is-saving="isAccountSaving"
+    @submit="handleForcePasswordChange"
   />
 
   <div v-else class="app-container">
@@ -381,14 +399,9 @@ onUnmounted(() => {
         @edit-bookmark="startEditingBookmark"
       />
 
-      <SettingsPage
-        v-else
-        v-model:settings-tab="settingsTab"
-        @open-guide="openGuide"
-        @close-settings="closeSettings"
-      >
-        <GeneralSettings 
-          v-if="settingsTab === 'general'" 
+      <SettingsPage v-else v-model:settings-tab="settingsTab" @open-guide="openGuide" @close-settings="closeSettings">
+        <GeneralSettings
+          v-if="settingsTab === 'general'"
           :ai-settings-form="aiSettingsForm"
           :is-ai-settings-saving="isAiSettingsSaving"
           @save-ai-settings="saveAiSettings"
@@ -535,10 +548,6 @@ onUnmounted(() => {
   />
 
   <ToolboxContainer :is-open="showToolbox" @close="showToolbox = false" />
-
-
-
-
 
   <ToastContainer :toasts="toasts" />
 </template>

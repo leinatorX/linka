@@ -140,6 +140,31 @@ export function useAuth() {
     }
   }
 
+  /**
+   * 强制改密：账号仍使用初始口令时专用。
+   * 改密成功后后端会清除 mustChangePassword 标记，前端据此切换到主界面。
+   */
+  async function changePassword(payload: { currentPassword: string; newPassword: string }) {
+    isAccountSaving.value = true;
+    accountMessage.value = "";
+    try {
+      const result = await updateAuthProfile({
+        username: authUser.value?.username ?? "",
+        currentPassword: payload.currentPassword,
+        newPassword: payload.newPassword
+      });
+      authUser.value = result.user;
+      syncAccountForm(result.user);
+      accountMessage.value = "密码已更新。";
+      return true;
+    } catch (error) {
+      accountMessage.value = error instanceof Error ? error.message : "保存失败。";
+      return false;
+    } finally {
+      isAccountSaving.value = false;
+    }
+  }
+
   return {
     authLoading,
     authUser,
@@ -162,6 +187,7 @@ export function useAuth() {
     signIn,
     signOut,
     saveAvatar,
-    saveAccount
+    saveAccount,
+    changePassword
   };
 }

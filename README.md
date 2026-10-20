@@ -107,7 +107,8 @@ npm run dev
 密码：linka123456
 ```
 
-登录后建议在账号设置中修改用户名、头像和密码。
+出于安全考虑，账号在使用初始口令期间只能访问改密接口，**必须先完成强制改密**才能进入主界面。
+也可以通过 `LINKA_DEFAULT_USERNAME` 与 `LINKA_DEFAULT_PASSWORD` 指定自定义初始账号。
 
 ## 环境变量
 
@@ -136,6 +137,10 @@ LINKA_API_TOKEN=
 | `LINKA_DB_PATH` | `./data/linka.sqlite` | SQLite 数据库路径 |
 | `LINKA_APP_URL` | `http://localhost:3030` | 应用访问地址，用于 Cookie 安全策略判断 |
 | `LINKA_ENABLE_DOCS` | 开发环境默认开启，生产环境默认关闭 | 是否启用 Swagger UI / OpenAPI 文档 |
+| `LINKA_ALLOWED_ORIGINS` | 本机开发端口 + 应用自身地址 + 浏览器扩展 | 跨域来源白名单，逗号分隔；填 `*` 表示不限制 |
+| `LINKA_TRUST_PROXY` | `false` | 位于反向代理之后时设为 `true`，使登录限流取到真实客户端 IP |
+| `LINKA_DEFAULT_USERNAME` | `admin` | 首次启动创建的管理员用户名 |
+| `LINKA_DEFAULT_PASSWORD` | `linka123456` | 首次启动创建的管理员初始口令（会触发强制改密） |
 | `OPENAI_API_KEY` | 空 | 首次启动时的默认 OpenAI 供应商密钥 |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI 兼容接口地址 |
 | `OPENAI_MODEL` | `gpt-4.1-mini` | 默认 OpenAI 模型名 |

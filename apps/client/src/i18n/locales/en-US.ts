@@ -1,22 +1,22 @@
 export default {
   resourceLibrary: {
     copyField: "Copy {field}",
-    "back": "Back to list",
-    "detail": "View details",
-    "copied": "Copied",
-    "copyUsername": "Copy username",
-    "copyPassword": "Copy password",
-    "copyKey": "Copy Key",
-    "copyId": "Copy ID",
-    "copySecret": "Copy Secret",
-    "emptyField": "This field is empty; nothing copied",
-    "selectRule": "No Rule Selected",
-    "selectRuleDesc": "Select a rule from the list to view details",
-    "selectCredential": "No Credential Selected",
-    "selectCredentialDesc": "Select an item from the list to view details",
-    "idleHint": "Locks after 15 minutes of inactivity",
-    "discard": "Discard unsaved changes?"
-},
+    back: "Back to list",
+    detail: "View details",
+    copied: "Copied",
+    copyUsername: "Copy username",
+    copyPassword: "Copy password",
+    copyKey: "Copy Key",
+    copyId: "Copy ID",
+    copySecret: "Copy Secret",
+    emptyField: "This field is empty; nothing copied",
+    selectRule: "No Rule Selected",
+    selectRuleDesc: "Select a rule from the list to view details",
+    selectCredential: "No Credential Selected",
+    selectCredentialDesc: "Select an item from the list to view details",
+    idleHint: "Locks after 15 minutes of inactivity",
+    discard: "Discard unsaved changes?"
+  },
   common: {
     save: "Save",
     cancel: "Cancel",
@@ -24,12 +24,13 @@ export default {
     delete: "Delete",
     edit: "Edit",
     success: "Success",
-    error: "Error",
+    error: "Error"
   },
   auth: {
     checkingStatus: "Checking login status...",
     loginDesc: "Manage your bookmarks and AI configurations after logging in.",
-    defaultAccountHint: "Default deployment account: admin / linka123456. Please change it in settings after logging in.",
+    defaultAccountHint:
+      "Default deployment account: admin / linka123456. Please change it in settings after logging in.",
     username: "Username",
     password: "Password",
     passwordPlaceholder: "Enter password",
@@ -38,6 +39,21 @@ export default {
     rememberUsername: "Remember username",
     autoLogin: "Auto login",
     loginBtn: "Login",
+    force: {
+      desc: "This account is still using the default password. Please set a new one.",
+      notice: "For your security, you must change the default password before continuing to use Linka.",
+      currentPassword: "Current password",
+      currentPlaceholder: "Enter the default password",
+      newPassword: "New password",
+      newPlaceholder: "At least 6 characters",
+      confirmPassword: "Confirm new password",
+      confirmPlaceholder: "Enter the new password again",
+      currentRequired: "Please enter the current password.",
+      newRequired: "Please enter a new password.",
+      mismatch: "The two new passwords do not match.",
+      tooShort: "The new password must be at least 6 characters.",
+      submit: "Set new password"
+    }
   },
   settings: {
     title: "System Settings",
@@ -47,7 +63,7 @@ export default {
       account: "Account & Security",
       categories: "Categories",
       bookmarks: "Bookmarks",
-      ai: "AI Assistant",
+      ai: "AI Assistant"
     },
     general: {
       title: "General Settings",
@@ -75,7 +91,7 @@ export default {
       searchApiKeyPlaceholder: "Enter search engine API key",
       searchBaseUrl: "SearXNG URL",
       searchBaseUrlPlaceholder: "e.g. https://searxng.example.com",
-      searchMaxResults: "Max Results",
+      searchMaxResults: "Max Results"
     },
     account: {
       title: "Account & Security",
@@ -94,7 +110,7 @@ export default {
       newPasswordPlaceholder: "Leave blank to keep unchanged",
       confirmPassword: "Confirm New Password",
       confirmPasswordPlaceholder: "Enter new password again",
-      saveAccount: "Save Account",
+      saveAccount: "Save Account"
     },
     categories: {
       title: "Category Management",
@@ -103,7 +119,7 @@ export default {
       add: "Add",
       dragSort: "Drag to sort",
       save: "Save",
-      delete: "Delete",
+      delete: "Delete"
     },
     bookmarks: {
       title: "Bookmark Management",
@@ -126,7 +142,7 @@ export default {
       summaryPlaceholder: "Optional, used for bookmark card summary; leave blank for 'No summary'",
       iconLink: "Icon URL",
       uncategorized: "Uncategorized",
-      saveChanges: "Save Changes",
+      saveChanges: "Save Changes"
     },
     ai: {
       title: "Provider Management",
@@ -149,7 +165,8 @@ export default {
       formatOpenAI: "OpenAI Chat Completion",
       formatAnthropic: "Anthropic Messages",
       temperature: "Temperature",
-      temperatureHint: "Controls randomness in model generation. Higher values are more creative, lower values are more precise.",
+      temperatureHint:
+        "Controls randomness in model generation. Higher values are more creative, lower values are more precise.",
       baseUrl: "Base URL",
       apiKey: "API Key",
       loading: "Loading...",
@@ -181,7 +198,8 @@ export default {
       cancel: "Cancel",
       save: "Save",
       confirmDelete: "Confirm Deletion",
-      deleteWarning: "Are you sure you want to delete this provider? All related model configurations and API keys will be cleared. This action cannot be undone.",
+      deleteWarning:
+        "Are you sure you want to delete this provider? All related model configurations and API keys will be cleared. This action cannot be undone."
     }
   },
   assistant: {
@@ -254,7 +272,7 @@ export default {
     searchPlaceholder: "Search bookmarks...",
     viewCurrent: "View current bookmarks",
     viewArchived: "View archives",
-    settingsPrefix: "Settings:",
+    settingsPrefix: "Settings:"
   },
   toolbox: {
     title: "Toolbox",
@@ -317,7 +335,8 @@ export default {
       copied: "Copied",
       copy: "Copy",
       failed: "Translation failed",
-      prompt: "You are a professional translation engine. Please translate the following text into {lang}.\nRequirements:\n1. Return only the translation result without any explanations.\n2. Maintain original meaning and tone.\n3. Keep proper nouns unchanged.\n\nText to translate:\n{text}"
+      prompt:
+        "You are a professional translation engine. Please translate the following text into {lang}.\nRequirements:\n1. Return only the translation result without any explanations.\n2. Maintain original meaning and tone.\n3. Keep proper nouns unchanged.\n\nText to translate:\n{text}"
     },
     aspectRatio: {
       vertical: "(Vertical)",
