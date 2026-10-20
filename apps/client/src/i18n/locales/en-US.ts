@@ -24,7 +24,8 @@ export default {
     delete: "Delete",
     edit: "Edit",
     success: "Success",
-    error: "Error"
+    error: "Error",
+    copyFailed: "Copy failed. This environment does not support one-click copy; please select the text manually."
   },
   auth: {
     checkingStatus: "Checking login status...",

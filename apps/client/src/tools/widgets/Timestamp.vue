@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue';
-import { useI18n } from 'vue-i18n';
-import { Copy, RefreshCcw, Square, Play, Clock, Calendar } from '@lucide/vue';
-import { useToast } from '../../composables/useToast';
+import { ref, onMounted, onUnmounted, computed } from "vue";
+import { useI18n } from "vue-i18n";
+import { Copy, RefreshCcw, Square, Play, Clock, Calendar } from "@lucide/vue";
+import { useToast } from "../../composables/useToast";
+import { copyToClipboard } from "../../utils/clipboard";
 
 const { t } = useI18n();
 const { showToast } = useToast();
 
 const isRunning = ref(true);
-const currentUnit = ref<'s' | 'ms'>('s');
+const currentUnit = ref<"s" | "ms">("s");
 const currentTime = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | null = null;
 
 const displayTime = computed(() => {
-  if (currentUnit.value === 's') return Math.floor(currentTime.value / 1000);
+  if (currentUnit.value === "s") return Math.floor(currentTime.value / 1000);
   return currentTime.value;
 });
 
@@ -39,12 +40,16 @@ function toggleTimer() {
 }
 
 function toggleUnit() {
-  currentUnit.value = currentUnit.value === 's' ? 'ms' : 's';
+  currentUnit.value = currentUnit.value === "s" ? "ms" : "s";
 }
 
-function copyText(text: string | number) {
-  navigator.clipboard.writeText(text.toString());
-  showToast(t('toolbox.timestamp.clickToCopy'));
+async function copyText(text: string | number) {
+  try {
+    await copyToClipboard(text.toString());
+    showToast(t("toolbox.timestamp.clickToCopy"));
+  } catch {
+    showToast(t("common.copyFailed"), "error");
+  }
 }
 
 onMounted(() => {
@@ -55,70 +60,74 @@ onUnmounted(() => {
 });
 
 // === Converter Section ===
-const tsInput = ref('');
-const tsInputUnit = ref<'s' | 'ms'>('s');
-const tsOutput = ref('');
-const tsTimezone = ref('local');
+const tsInput = ref("");
+const tsInputUnit = ref<"s" | "ms">("s");
+const tsOutput = ref("");
+const tsTimezone = ref("local");
 
 function convertTsToDate() {
   if (!tsInput.value) {
-    tsOutput.value = '';
+    tsOutput.value = "";
     return;
   }
   let ms = Number(tsInput.value);
   if (isNaN(ms)) {
-    tsOutput.value = t('toolbox.timestamp.invalidFormat');
+    tsOutput.value = t("toolbox.timestamp.invalidFormat");
     return;
   }
-  if (tsInputUnit.value === 's') ms *= 1000;
-  
+  if (tsInputUnit.value === "s") ms *= 1000;
+
   try {
-    if (tsTimezone.value === 'local') {
+    if (tsTimezone.value === "local") {
       const d = new Date(ms);
-      tsOutput.value = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
+      tsOutput.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
     } else {
-      const formatter = new Intl.DateTimeFormat('en-GB', {
+      const formatter = new Intl.DateTimeFormat("en-GB", {
         timeZone: tsTimezone.value,
-        year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
         hour12: false
       });
       const parts = formatter.formatToParts(new Date(ms));
-      const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
+      const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
       tsOutput.value = `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
     }
   } catch (e) {
-    tsOutput.value = t('toolbox.timestamp.convertFailed');
+    tsOutput.value = t("toolbox.timestamp.convertFailed");
   }
 }
 
-const dtInput = ref('');
-const dtTimezone = ref('local');
-const dtOutput = ref('');
-const dtOutputUnit = ref<'s' | 'ms'>('s');
+const dtInput = ref("");
+const dtTimezone = ref("local");
+const dtOutput = ref("");
+const dtOutputUnit = ref<"s" | "ms">("s");
 
 function convertDateToTs() {
   if (!dtInput.value) {
-    dtOutput.value = '';
+    dtOutput.value = "";
     return;
   }
   let str = dtInput.value.trim();
-  str = str.replace(/\//g, '-');
-  
+  str = str.replace(/\//g, "-");
+
   let d: Date;
-  if (dtTimezone.value === 'UTC') {
-    if (!str.endsWith('Z')) str += 'Z';
+  if (dtTimezone.value === "UTC") {
+    if (!str.endsWith("Z")) str += "Z";
     d = new Date(str);
   } else {
     d = new Date(str);
   }
-  
+
   if (isNaN(d.getTime())) {
-    dtOutput.value = t('toolbox.timestamp.invalidFormat');
+    dtOutput.value = t("toolbox.timestamp.invalidFormat");
     return;
   }
   let result = d.getTime();
-  if (dtOutputUnit.value === 's') result = Math.floor(result / 1000);
+  if (dtOutputUnit.value === "s") result = Math.floor(result / 1000);
   dtOutput.value = result.toString();
 }
 </script>
@@ -127,61 +136,79 @@ function convertDateToTs() {
   <div class="timestamp-tool">
     <!-- Top Current Timestamp -->
     <div class="current-card">
-      <div class="card-header">{{ t('toolbox.timestamp.currentTime') }}</div>
+      <div class="card-header">{{ t("toolbox.timestamp.currentTime") }}</div>
       <div class="time-display">
         <span class="time-val">{{ displayTime }}</span>
-        <span class="time-unit">{{ currentUnit === 's' ? t('toolbox.timestamp.seconds') : t('toolbox.timestamp.milliseconds') }}</span>
+        <span class="time-unit">{{
+          currentUnit === "s" ? t("toolbox.timestamp.seconds") : t("toolbox.timestamp.milliseconds")
+        }}</span>
       </div>
       <div class="time-actions">
         <button class="action-btn" @click="toggleUnit">
-          <RefreshCcw :size="14" /> {{ t('toolbox.timestamp.switchUnit') }}
+          <RefreshCcw :size="14" /> {{ t("toolbox.timestamp.switchUnit") }}
         </button>
         <button class="action-btn" @click="copyText(displayTime)">
-          <Copy :size="14" /> {{ t('toolbox.timestamp.copy') }}
+          <Copy :size="14" /> {{ t("toolbox.timestamp.copy") }}
         </button>
         <button class="action-btn stop-btn" :class="{ running: isRunning }" @click="toggleTimer">
           <Square v-if="isRunning" :size="12" fill="currentColor" />
-          <Play v-else :size="12" fill="currentColor" /> 
-          {{ isRunning ? t('toolbox.timestamp.stop') : t('toolbox.timestamp.start') }}
+          <Play v-else :size="12" fill="currentColor" />
+          {{ isRunning ? t("toolbox.timestamp.stop") : t("toolbox.timestamp.start") }}
         </button>
       </div>
     </div>
 
     <!-- Converter Section -->
     <div class="convert-section">
-      <div class="section-title">
-        <Clock :size="16" /> {{ t('toolbox.timestamp.toDateTime') }}
-      </div>
+      <div class="section-title"><Clock :size="16" /> {{ t("toolbox.timestamp.toDateTime") }}</div>
       <div class="convert-row">
-        <input class="c-input flex-2" v-model="tsInput" :placeholder="t('toolbox.timestamp.timestampPlaceholder')" @keyup.enter="convertTsToDate" />
-        <select class="c-select flex-1" v-model="tsInputUnit">
-          <option value="s">{{ t('toolbox.timestamp.secondsShort') }}</option>
-          <option value="ms">{{ t('toolbox.timestamp.millisecondsShort') }}</option>
+        <input
+          v-model="tsInput"
+          class="c-input flex-2"
+          :placeholder="t('toolbox.timestamp.timestampPlaceholder')"
+          @keyup.enter="convertTsToDate"
+        />
+        <select v-model="tsInputUnit" class="c-select flex-1">
+          <option value="s">{{ t("toolbox.timestamp.secondsShort") }}</option>
+          <option value="ms">{{ t("toolbox.timestamp.millisecondsShort") }}</option>
         </select>
-        <button class="c-btn primary" @click="convertTsToDate">{{ t('toolbox.timestamp.convert') }}</button>
-        <input class="c-input flex-2 readonly" readonly v-model="tsOutput" :placeholder="t('toolbox.timestamp.result')" />
-        <select class="c-select flex-1" v-model="tsTimezone">
-          <option value="local">{{ t('toolbox.timestamp.localTime') }}</option>
+        <button class="c-btn primary" @click="convertTsToDate">{{ t("toolbox.timestamp.convert") }}</button>
+        <input
+          v-model="tsOutput"
+          class="c-input flex-2 readonly"
+          readonly
+          :placeholder="t('toolbox.timestamp.result')"
+        />
+        <select v-model="tsTimezone" class="c-select flex-1">
+          <option value="local">{{ t("toolbox.timestamp.localTime") }}</option>
           <option value="UTC">UTC</option>
           <option value="Asia/Shanghai">Asia/Shanghai</option>
         </select>
       </div>
 
-      <div class="section-title mt-32">
-        <Calendar :size="16" /> {{ t('toolbox.timestamp.toTimestamp') }}
-      </div>
+      <div class="section-title mt-32"><Calendar :size="16" /> {{ t("toolbox.timestamp.toTimestamp") }}</div>
       <div class="convert-row">
-        <input class="c-input flex-2" v-model="dtInput" :placeholder="t('toolbox.timestamp.datePlaceholder')" @keyup.enter="convertDateToTs" />
-        <select class="c-select flex-1" v-model="dtTimezone">
-          <option value="local">{{ t('toolbox.timestamp.localTime') }}</option>
+        <input
+          v-model="dtInput"
+          class="c-input flex-2"
+          :placeholder="t('toolbox.timestamp.datePlaceholder')"
+          @keyup.enter="convertDateToTs"
+        />
+        <select v-model="dtTimezone" class="c-select flex-1">
+          <option value="local">{{ t("toolbox.timestamp.localTime") }}</option>
           <option value="UTC">UTC</option>
           <option value="Asia/Shanghai">Asia/Shanghai</option>
         </select>
-        <button class="c-btn primary" @click="convertDateToTs">{{ t('toolbox.timestamp.convert') }}</button>
-        <input class="c-input flex-2 readonly" readonly v-model="dtOutput" :placeholder="t('toolbox.timestamp.result')" />
-        <select class="c-select flex-1" v-model="dtOutputUnit">
-          <option value="s">{{ t('toolbox.timestamp.secondsShort') }}</option>
-          <option value="ms">{{ t('toolbox.timestamp.millisecondsShort') }}</option>
+        <button class="c-btn primary" @click="convertDateToTs">{{ t("toolbox.timestamp.convert") }}</button>
+        <input
+          v-model="dtOutput"
+          class="c-input flex-2 readonly"
+          readonly
+          :placeholder="t('toolbox.timestamp.result')"
+        />
+        <select v-model="dtOutputUnit" class="c-select flex-1">
+          <option value="s">{{ t("toolbox.timestamp.secondsShort") }}</option>
+          <option value="ms">{{ t("toolbox.timestamp.millisecondsShort") }}</option>
         </select>
       </div>
     </div>
@@ -221,7 +248,17 @@ function convertDateToTs() {
   font-size: 36px;
   font-weight: 600;
   color: var(--text-primary);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace);
+  font-family: var(
+    --font-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    "Liberation Mono",
+    "Courier New",
+    monospace
+  );
 }
 
 .time-unit {
@@ -291,10 +328,17 @@ function convertDateToTs() {
   width: 100%;
 }
 
-.flex-1 { flex: 1; min-width: 0; }
-.flex-2 { flex: 2; min-width: 0; }
+.flex-1 {
+  flex: 1;
+  min-width: 0;
+}
+.flex-2 {
+  flex: 2;
+  min-width: 0;
+}
 
-.c-input, .c-select {
+.c-input,
+.c-select {
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
@@ -305,7 +349,8 @@ function convertDateToTs() {
   transition: border-color 0.2s;
 }
 
-.c-input:focus, .c-select:focus {
+.c-input:focus,
+.c-select:focus {
   border-color: var(--primary);
 }
 

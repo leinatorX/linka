@@ -8,6 +8,7 @@ import {
 } from "../api";
 import type { AiApiFormat, AiModelConfig, AiProviderConfig } from "../types";
 import type { ToastType } from "./useToast";
+import { copyToClipboard } from "../utils/clipboard";
 
 interface UseAiSettingsOptions {
   assistantModel?: Ref<string>;
@@ -71,11 +72,17 @@ export function useAiSettings(options: UseAiSettingsOptions) {
   const modelTestResults = ref<Record<string, ModelTestResult>>({});
   const lastSavedTime = ref(localStorage.getItem("ai_last_saved") || "暂无保存记录");
 
-  const activeAiProvider = computed(() => aiSettingsForm.value.providers.find((provider) => provider.id === editingProviderId.value) ?? aiSettingsForm.value.providers[0]);
-  const availableModels = computed(() => aiSettingsForm.value.providers
-    .filter((provider) => provider.enabled)
-    .flatMap((provider) => provider.models)
-    .filter((model) => model.enabled));
+  const activeAiProvider = computed(
+    () =>
+      aiSettingsForm.value.providers.find((provider) => provider.id === editingProviderId.value) ??
+      aiSettingsForm.value.providers[0]
+  );
+  const availableModels = computed(() =>
+    aiSettingsForm.value.providers
+      .filter((provider) => provider.enabled)
+      .flatMap((provider) => provider.models)
+      .filter((model) => model.enabled)
+  );
 
   function isApiKeyRevealed(providerId: string): boolean {
     return revealedApiKeyProviderIds.value.has(providerId);
@@ -109,15 +116,18 @@ export function useAiSettings(options: UseAiSettingsOptions) {
 
   function copyApiKeyValue(provider: AiProviderConfig) {
     const revealed = revealedApiKeys.value[provider.id];
-    const value = revealed && revealed.length > 0
-      ? revealed
-      : (provider.apiKey && provider.apiKey.length > 0 ? provider.apiKey : provider.apiKeyPreview);
+    const value =
+      revealed && revealed.length > 0
+        ? revealed
+        : provider.apiKey && provider.apiKey.length > 0
+          ? provider.apiKey
+          : provider.apiKeyPreview;
     if (!value) {
       options.showToast("接口密钥为空", "warning");
       return;
     }
     const isFull = Boolean(revealed);
-    navigator.clipboard.writeText(value)
+    copyToClipboard(value)
       .then(() => options.showToast(isFull ? "接口密钥已复制到剪贴板" : "已复制脱敏预览：" + value, "success"))
       .catch((error) => options.showToast("复制失败: " + error, "error"));
   }

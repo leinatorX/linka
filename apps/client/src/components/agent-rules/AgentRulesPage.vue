@@ -6,6 +6,7 @@ import { Check, Copy, Download, Edit3, FileCode, Plus, Search, Trash2 } from "@l
 import { useAgentRules } from "../../composables/useAgentRules";
 import AgentRuleForm from "./AgentRuleForm.vue";
 import type { AgentRule, AgentRulePayload } from "../../types";
+import { ClipboardUnavailableError, copyToClipboard } from "../../utils/clipboard";
 
 const emit = defineEmits<{
   (e: "show-toast", msg: string): void;
@@ -84,7 +85,7 @@ async function handleDeleteRule(rule: AgentRule) {
 
 async function copyRuleContent(rule: AgentRule) {
   try {
-    await navigator.clipboard.writeText(rule.content);
+    await copyToClipboard(rule.content);
     copiedRuleId.value = rule.id;
     emit("show-toast", t("agentRules.copySuccess"));
     setTimeout(() => {
@@ -93,7 +94,10 @@ async function copyRuleContent(rule: AgentRule) {
       }
     }, 2000);
   } catch (e: any) {
-    emit("show-toast", e.message || "复制失败");
+    emit(
+      "show-toast",
+      e instanceof ClipboardUnavailableError ? t("common.copyFailed") : e?.message || t("common.copyFailed")
+    );
   }
 }
 

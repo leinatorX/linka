@@ -7,7 +7,7 @@ import { useVault } from "../../composables/useVault";
 import VaultItemDetail from "./VaultItemDetail.vue";
 import VaultItemForm from "./VaultItemForm.vue";
 import type { VaultItemDetail as VaultDetailRecord, VaultItemSummary, VaultPayload } from "../../types";
-
+import { ClipboardUnavailableError, copyToClipboard } from "../../utils/clipboard";
 
 const emit = defineEmits<{
   (e: "show-toast", msg: string): void;
@@ -47,7 +47,7 @@ const loginPassword = ref("");
 const resetError = ref("");
 
 const selectedId = ref("");
-const selectedItem = computed(() => items.value.find(item => item.id === selectedId.value));
+const selectedItem = computed(() => items.value.find((item) => item.id === selectedId.value));
 const copiedField = ref("");
 const copyingField = ref("");
 let pageActive = true;
@@ -96,13 +96,17 @@ function selectItem(item: VaultItemSummary) {
 }
 
 function quickFields(item: VaultItemSummary): Array<{ key: keyof VaultPayload; label: string }> {
-  if (item.credentialType === "user_password") return [
-    { key: "username", label: t("resourceLibrary.copyUsername") }, { key: "password", label: t("resourceLibrary.copyPassword") }
-  ];
+  if (item.credentialType === "user_password")
+    return [
+      { key: "username", label: t("resourceLibrary.copyUsername") },
+      { key: "password", label: t("resourceLibrary.copyPassword") }
+    ];
   if (item.credentialType === "api_key") return [{ key: "apiKey", label: t("resourceLibrary.copyKey") }];
-  if (item.credentialType === "secret_pair") return [
-    { key: "secretId", label: t("resourceLibrary.copyId") }, { key: "secretKey", label: t("resourceLibrary.copySecret") }
-  ];
+  if (item.credentialType === "secret_pair")
+    return [
+      { key: "secretId", label: t("resourceLibrary.copyId") },
+      { key: "secretKey", label: t("resourceLibrary.copySecret") }
+    ];
   return [];
 }
 
@@ -116,14 +120,25 @@ async function quickCopy(item: VaultItemSummary, key: keyof VaultPayload) {
     if (!pageActive || !isUnlocked.value) return;
     const text = detail.payload[key];
     if (typeof text !== "string" || !text) throw new Error(t("resourceLibrary.emptyField"));
-    await navigator.clipboard.writeText(text);
+    await copyToClipboard(text);
     if (!pageActive || !isUnlocked.value) return;
     copiedField.value = fieldId;
     emit("show-toast", t("vault.copySuccess"));
     window.clearTimeout(copyTimer);
-    copyTimer = window.setTimeout(() => { copiedField.value = ""; }, 2000);
+    copyTimer = window.setTimeout(() => {
+      copiedField.value = "";
+    }, 2000);
   } catch (error) {
-    if (pageActive) emit("show-toast", error instanceof Error ? error.message : t("common.error"));
+    if (pageActive) {
+      // 剪贴板不可用属于环境问题，用统一的 i18n 文案提示，避免直接抛出底层英文错误。
+      const message =
+        error instanceof ClipboardUnavailableError
+          ? t("common.copyFailed")
+          : error instanceof Error
+            ? error.message
+            : t("common.error");
+      emit("show-toast", message);
+    }
   } finally {
     copyingField.value = "";
   }
@@ -268,30 +283,19 @@ async function handleSaveItem(payload: any, id?: string) {
             <ShieldCheck :size="20" />
           </div>
           <div>
-            <h2>{{ t('vault.title') }}</h2>
-            <p>{{ isUnlocked ? t('resourceLibrary.idleHint') : t('vault.setupDesc') }}</p>
+            <h2>{{ t("vault.title") }}</h2>
+            <p>{{ isUnlocked ? t("resourceLibrary.idleHint") : t("vault.setupDesc") }}</p>
           </div>
         </div>
 
         <div class="library-header-actions">
-          <button
-            v-if="isUnlocked"
-            type="button"
-            class="library-button"
-            :title="t('vault.lock')"
-            @click="handleLock"
-          >
+          <button v-if="isUnlocked" type="button" class="library-button" :title="t('vault.lock')" @click="handleLock">
             <Lock :size="14" />
-            <span>{{ t('vault.lock') }}</span>
+            <span>{{ t("vault.lock") }}</span>
           </button>
-          <button
-            v-if="isUnlocked"
-            type="button"
-            class="library-button primary"
-            @click="openCreate"
-          >
+          <button v-if="isUnlocked" type="button" class="library-button primary" @click="openCreate">
             <Plus :size="15" />
-            <span>{{ t('vault.newItem') }}</span>
+            <span>{{ t("vault.newItem") }}</span>
           </button>
         </div>
       </header>
@@ -300,7 +304,7 @@ async function handleSaveItem(payload: any, id?: string) {
 
       <!-- 状态 1: 检查中 -->
       <div v-if="checkingStatus" class="library-empty-workspace">
-        <p>{{ t('auth.checkingStatus') }}</p>
+        <p>{{ t("auth.checkingStatus") }}</p>
       </div>
 
       <!-- 状态 2: 首次初始化密码 -->
@@ -309,12 +313,12 @@ async function handleSaveItem(payload: any, id?: string) {
           <div class="vault-auth-glow-icon">
             <KeyRound :size="32" />
           </div>
-          <h3>{{ t('vault.setupTitle') }}</h3>
-          <p class="vault-auth-desc">{{ t('vault.setupDesc') }}</p>
+          <h3>{{ t("vault.setupTitle") }}</h3>
+          <p class="vault-auth-desc">{{ t("vault.setupDesc") }}</p>
 
           <form class="auth-form" @submit.prevent="handleSetup">
             <div class="form-group">
-              <label>{{ t('vault.masterPassword') }}</label>
+              <label>{{ t("vault.masterPassword") }}</label>
               <div class="password-input-wrapper">
                 <input
                   v-model="masterPassword"
@@ -330,7 +334,7 @@ async function handleSaveItem(payload: any, id?: string) {
             </div>
 
             <div class="form-group">
-              <label>{{ t('vault.confirmMasterPassword') }}</label>
+              <label>{{ t("vault.confirmMasterPassword") }}</label>
               <div class="password-input-wrapper">
                 <input
                   v-model="confirmMasterPassword"
@@ -344,7 +348,7 @@ async function handleSaveItem(payload: any, id?: string) {
             <div v-if="formError" class="error-msg">{{ formError }}</div>
 
             <button class="library-button primary btn-auth-submit" :disabled="loading" type="submit">
-              {{ t('vault.setupBtn') }}
+              {{ t("vault.setupBtn") }}
             </button>
           </form>
         </div>
@@ -356,8 +360,8 @@ async function handleSaveItem(payload: any, id?: string) {
           <div class="vault-auth-glow-icon locked">
             <Lock :size="32" />
           </div>
-          <h3>{{ t('vault.unlockTitle') }}</h3>
-          <p class="vault-auth-desc">{{ t('vault.unlockDesc') }}</p>
+          <h3>{{ t("vault.unlockTitle") }}</h3>
+          <p class="vault-auth-desc">{{ t("vault.unlockDesc") }}</p>
 
           <form class="auth-form" @submit.prevent="handleUnlock">
             <div class="form-group">
@@ -380,7 +384,7 @@ async function handleSaveItem(payload: any, id?: string) {
 
             <button class="library-button primary btn-auth-submit" :disabled="loading" type="submit">
               <Unlock :size="16" />
-              <span>{{ t('vault.unlock') }}</span>
+              <span>{{ t("vault.unlock") }}</span>
             </button>
 
             <div class="reset-wrapper">
@@ -399,16 +403,12 @@ async function handleSaveItem(payload: any, id?: string) {
           <div class="library-filter-panel">
             <div class="library-search-input-wrap">
               <Search :size="14" />
-              <input
-                v-model="searchInput"
-                type="text"
-                :placeholder="t('vault.searchPlaceholder')"
-              />
+              <input v-model="searchInput" type="text" :placeholder="t('vault.searchPlaceholder')" />
             </div>
 
             <div class="library-chips-scroll" @wheel="handleChipsWheel">
               <button
-                v-for="cat in (['all', 'ai_provider', 'cloud_service', 'account_login', 'custom'] as const)"
+                v-for="cat in ['all', 'ai_provider', 'cloud_service', 'account_login', 'custom'] as const"
                 :key="cat"
                 type="button"
                 class="library-chip"
@@ -422,17 +422,17 @@ async function handleSaveItem(payload: any, id?: string) {
 
           <div class="library-list">
             <div v-if="loading && items.length === 0" class="library-empty-workspace">
-              <p>{{ t('auth.checkingStatus') }}</p>
+              <p>{{ t("auth.checkingStatus") }}</p>
             </div>
 
             <div v-else-if="items.length === 0" class="library-empty-workspace">
               <ShieldCheck :size="36" class="empty-icon" />
-              <p>{{ t('vault.emptyHint') }}</p>
+              <p>{{ t("vault.emptyHint") }}</p>
             </div>
 
             <article
-              v-else
               v-for="item in items"
+              v-else
               :key="item.id"
               class="library-item-card"
               :class="{ selected: selectedId === item.id }"
@@ -459,9 +459,15 @@ async function handleSaveItem(payload: any, id?: string) {
                     :disabled="Boolean(copyingField)"
                     @click="quickCopy(item, field.key)"
                   >
-                    <Check v-if="copiedField === `${item.id}:${field.key}`" :size="11" style="color: var(--accent-primary)" />
+                    <Check
+                      v-if="copiedField === `${item.id}:${field.key}`"
+                      :size="11"
+                      style="color: var(--accent-primary)"
+                    />
                     <Copy v-else :size="11" />
-                    <span>{{ copiedField === `${item.id}:${field.key}` ? t('resourceLibrary.copied') : field.label }}</span>
+                    <span>{{
+                      copiedField === `${item.id}:${field.key}` ? t("resourceLibrary.copied") : field.label
+                    }}</span>
                   </button>
                 </div>
               </div>
@@ -472,7 +478,7 @@ async function handleSaveItem(payload: any, id?: string) {
         <!-- 右侧工作区：详情/编辑/空状态 -->
         <main class="library-detail" :aria-label="t('resourceLibrary.detail')">
           <button v-if="selectedItem || isEditing" class="library-button detail-back" @click="closeDetail">
-            {{ t('resourceLibrary.back') }}
+            {{ t("resourceLibrary.back") }}
           </button>
 
           <!-- 状态 4.1: 编辑/新增 -->
@@ -499,11 +505,11 @@ async function handleSaveItem(payload: any, id?: string) {
             <div class="library-empty-glow-icon">
               <ShieldCheck :size="32" />
             </div>
-            <h3>{{ t('resourceLibrary.selectCredential') }}</h3>
-            <p>{{ t('resourceLibrary.selectCredentialDesc') }}</p>
+            <h3>{{ t("resourceLibrary.selectCredential") }}</h3>
+            <p>{{ t("resourceLibrary.selectCredentialDesc") }}</p>
             <button type="button" class="library-button primary" @click="openCreate">
               <Plus :size="15" />
-              <span>{{ t('vault.newItem') }}</span>
+              <span>{{ t("vault.newItem") }}</span>
             </button>
           </div>
         </main>
@@ -533,15 +539,13 @@ async function handleSaveItem(payload: any, id?: string) {
               @keyup.enter="executeReset"
             />
           </div>
-          <div v-if="resetError" class="error-msg" style="margin-top: 8px;">{{ resetError }}</div>
+          <div v-if="resetError" class="error-msg" style="margin-top: 8px">{{ resetError }}</div>
         </div>
         <div class="reset-modal-footer">
           <button class="btn-secondary" @click="closeResetConfirm">
-            {{ t('common.cancel') }}
+            {{ t("common.cancel") }}
           </button>
-          <button class="btn-danger" :disabled="loading" @click="executeReset">
-            确认注销
-          </button>
+          <button class="btn-danger" :disabled="loading" @click="executeReset">确认注销</button>
         </div>
       </div>
     </div>

@@ -24,7 +24,8 @@ export default {
     delete: "删除",
     edit: "编辑",
     success: "成功",
-    error: "错误"
+    error: "错误",
+    copyFailed: "复制失败，当前环境不支持一键复制，请手动选中文本复制。"
   },
   auth: {
     checkingStatus: "正在检查登录状态...",

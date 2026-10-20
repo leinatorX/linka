@@ -24,7 +24,8 @@ export default {
     delete: "刪除",
     edit: "編輯",
     success: "成功",
-    error: "錯誤"
+    error: "錯誤",
+    copyFailed: "複製失敗，目前環境不支援一鍵複製，請手動選取文字複製。"
   },
   auth: {
     checkingStatus: "正在檢查登入狀態...",

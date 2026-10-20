@@ -3,6 +3,7 @@ import { ref, watch, computed, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { Copy } from "@lucide/vue";
 import { useToast } from "../../composables/useToast";
+import { copyToClipboard } from "../../utils/clipboard";
 
 const { t } = useI18n();
 const { showToast } = useToast();
@@ -227,9 +228,13 @@ const hslOutput = computed(() => {
   return `hsl(${Math.round(h_out * 360)}, ${Math.round(s_out * 100)}%, ${Math.round(l * 100)}%)`;
 });
 
-function copy(text: string) {
-  navigator.clipboard.writeText(text);
-  showToast(t("toolbox.colorConverter.copied"));
+async function copy(text: string) {
+  try {
+    await copyToClipboard(text);
+    showToast(t("toolbox.colorConverter.copied"));
+  } catch {
+    showToast(t("common.copyFailed"), "error");
+  }
 }
 </script>
 

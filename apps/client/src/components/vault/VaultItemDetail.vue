@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import { Check, Copy, Edit3, ExternalLink, Eye, EyeOff, Key, Lock, Shield, Trash2, User } from "@lucide/vue";
 import { useVault } from "../../composables/useVault";
 import type { VaultItemDetail, VaultItemSummary } from "../../types";
+import { ClipboardUnavailableError, copyToClipboard } from "../../utils/clipboard";
 
 const { fetchDetail, isUnlocked } = useVault();
 
@@ -20,7 +21,10 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 let active = true;
-onUnmounted(() => { active = false; detailData.value = null; });
+onUnmounted(() => {
+  active = false;
+  detailData.value = null;
+});
 onMounted(loadDetail);
 const detailData = ref<VaultItemDetail | null>(null);
 const loadingDetail = ref(false);
@@ -46,17 +50,19 @@ async function loadDetail() {
 async function copyText(text: string | undefined, fieldName: string, toastMsg: string) {
   if (!text || !isUnlocked.value || !active) return;
   try {
-    await navigator.clipboard.writeText(text);
+    await copyToClipboard(text);
     copiedFields.value[fieldName] = true;
     emit("copy-toast", toastMsg);
     setTimeout(() => {
       copiedFields.value[fieldName] = false;
     }, 2000);
   } catch (e: any) {
-    emit("copy-toast", e.message || "复制失败");
+    emit(
+      "copy-toast",
+      e instanceof ClipboardUnavailableError ? t("common.copyFailed") : e?.message || t("common.copyFailed")
+    );
   }
 }
-
 </script>
 
 <template>
@@ -76,19 +82,16 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
             <h2>{{ item.title || item.serviceName }}</h2>
             <span class="library-tag-pill blue">{{ t(`vault.types.${item.credentialType}`) }}</span>
           </div>
-          <p v-if="item.title && item.title !== item.serviceName" class="vault-detail-service-name">{{ item.serviceName }}</p>
+          <p v-if="item.title && item.title !== item.serviceName" class="vault-detail-service-name">
+            {{ item.serviceName }}
+          </p>
         </div>
       </div>
 
       <div class="library-header-actions">
-        <button
-          type="button"
-          class="library-button"
-          :title="t('common.edit')"
-          @click="$emit('edit', item.id)"
-        >
+        <button type="button" class="library-button" :title="t('common.edit')" @click="$emit('edit', item.id)">
           <Edit3 :size="14" />
-          <span>{{ t('common.edit') }}</span>
+          <span>{{ t("common.edit") }}</span>
         </button>
         <button
           type="button"
@@ -102,7 +105,7 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
     </header>
 
     <div v-if="loadingDetail" class="vault-detail-loading">
-      <p>{{ t('auth.checkingStatus') }}</p>
+      <p>{{ t("auth.checkingStatus") }}</p>
     </div>
 
     <!-- 凭据字段分组面板（1Password 风格） -->
@@ -110,9 +113,11 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
       <div class="vault-fields-group">
         <!-- Single API Key -->
         <div v-if="detailData.payload.apiKey" class="vault-field-row">
-          <span class="vault-field-label">{{ t('vault.apiKey') }}</span>
+          <span class="vault-field-label">{{ t("vault.apiKey") }}</span>
           <div class="vault-field-value-wrap">
-            <span class="vault-masked-val">{{ visibleFields['apiKey'] ? detailData.payload.apiKey : '••••••••••••••••••••••••' }}</span>
+            <span class="vault-masked-val">{{
+              visibleFields["apiKey"] ? detailData.payload.apiKey : "••••••••••••••••••••••••"
+            }}</span>
             <div class="vault-field-actions">
               <button
                 type="button"
@@ -139,7 +144,7 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
         <!-- Secret Pair: ID & Key -->
         <template v-if="detailData.payload.secretId || detailData.payload.secretKey">
           <div v-if="detailData.payload.secretId" class="vault-field-row">
-            <span class="vault-field-label">{{ t('vault.secretId') }}</span>
+            <span class="vault-field-label">{{ t("vault.secretId") }}</span>
             <div class="vault-field-value-wrap">
               <span class="vault-masked-val">{{ detailData.payload.secretId }}</span>
               <div class="vault-field-actions">
@@ -157,9 +162,11 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
           </div>
 
           <div v-if="detailData.payload.secretKey" class="vault-field-row">
-            <span class="vault-field-label">{{ t('vault.secretKey') }}</span>
+            <span class="vault-field-label">{{ t("vault.secretKey") }}</span>
             <div class="vault-field-value-wrap">
-              <span class="vault-masked-val">{{ visibleFields['secretKey'] ? detailData.payload.secretKey : '••••••••••••••••••••••••' }}</span>
+              <span class="vault-masked-val">{{
+                visibleFields["secretKey"] ? detailData.payload.secretKey : "••••••••••••••••••••••••"
+              }}</span>
               <div class="vault-field-actions">
                 <button
                   type="button"
@@ -187,7 +194,7 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
         <!-- Username & Password -->
         <template v-if="detailData.payload.username || detailData.payload.password">
           <div v-if="detailData.payload.username" class="vault-field-row">
-            <span class="vault-field-label">{{ t('vault.username') }}</span>
+            <span class="vault-field-label">{{ t("vault.username") }}</span>
             <div class="vault-field-value-wrap">
               <span class="vault-masked-val">{{ detailData.payload.username }}</span>
               <div class="vault-field-actions">
@@ -205,9 +212,11 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
           </div>
 
           <div v-if="detailData.payload.password" class="vault-field-row">
-            <span class="vault-field-label">{{ t('vault.password') }}</span>
+            <span class="vault-field-label">{{ t("vault.password") }}</span>
             <div class="vault-field-value-wrap">
-              <span class="vault-masked-val">{{ visibleFields['password'] ? detailData.payload.password : '••••••••••••••••••••••••' }}</span>
+              <span class="vault-masked-val">{{
+                visibleFields["password"] ? detailData.payload.password : "••••••••••••••••••••••••"
+              }}</span>
               <div class="vault-field-actions">
                 <button
                   type="button"
@@ -234,7 +243,7 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
 
         <!-- Website URL -->
         <div v-if="detailData.payload.websiteUrl" class="vault-field-row">
-          <span class="vault-field-label">{{ t('vault.websiteUrl') }}</span>
+          <span class="vault-field-label">{{ t("vault.websiteUrl") }}</span>
           <div class="vault-field-value-wrap">
             <a :href="detailData.payload.websiteUrl" target="_blank" rel="noopener" class="vault-link-val">
               <span>{{ detailData.payload.websiteUrl }}</span>
@@ -244,15 +253,11 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
         </div>
 
         <!-- Custom Fields -->
-        <div
-          v-for="(cf, idx) in detailData.payload.customFields || []"
-          :key="idx"
-          class="vault-field-row"
-        >
+        <div v-for="(cf, idx) in detailData.payload.customFields || []" :key="idx" class="vault-field-row">
           <span class="vault-field-label">{{ cf.key }}</span>
           <div class="vault-field-value-wrap">
             <span class="vault-masked-val">
-              {{ cf.type === 'text' || visibleFields['cf_' + idx] ? cf.value : '••••••••••••••••••••••••' }}
+              {{ cf.type === "text" || visibleFields["cf_" + idx] ? cf.value : "••••••••••••••••••••••••" }}
             </span>
             <div class="vault-field-actions">
               <button
@@ -281,7 +286,7 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
 
       <!-- Notes -->
       <div v-if="detailData.payload.notes" class="vault-notes-card">
-        <span class="vault-notes-title">{{ t('vault.notes') }}</span>
+        <span class="vault-notes-title">{{ t("vault.notes") }}</span>
         <p class="vault-notes-content">{{ detailData.payload.notes }}</p>
       </div>
     </div>

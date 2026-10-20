@@ -1,23 +1,24 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
-import { useI18n } from 'vue-i18n';
-import { streamGenericChatMessage } from '../../api';
-import { RefreshCw, Copy, Check, ArrowLeftRight, X, Sparkles, Bot } from '@lucide/vue';
+import { ref, onMounted } from "vue";
+import { useI18n } from "vue-i18n";
+import { streamGenericChatMessage } from "../../api";
+import { copyToClipboard } from "../../utils/clipboard";
+import { RefreshCw, Copy, Check, ArrowLeftRight, X, Sparkles, Bot } from "@lucide/vue";
 
-const sourceText = ref('');
-const targetText = ref('');
-const sourceLang = ref('Auto Detect');
-const targetLang = ref('中文 (简体)');
+const sourceText = ref("");
+const targetText = ref("");
+const sourceLang = ref("Auto Detect");
+const targetLang = ref("中文 (简体)");
 const isTranslating = ref(false);
-const error = ref('');
+const error = ref("");
 const copied = ref(false);
 
 const availableModels = ref<{ id: string; name: string }[]>([]);
-const selectedModelId = ref('');
+const selectedModelId = ref("");
 
 onMounted(async () => {
   try {
-    const res = await fetch('/api/settings/ai');
+    const res = await fetch("/api/settings/ai");
     if (res.ok) {
       const data = await res.json();
       const models = [];
@@ -36,47 +37,47 @@ onMounted(async () => {
       }
     }
   } catch (e) {
-    console.error('Failed to fetch ai settings', e);
+    console.error("Failed to fetch ai settings", e);
   }
 });
 
 const { t } = useI18n();
 
 const sourceLanguages = [
-  'Auto Detect',
-  'English',
-  '中文 (简体)',
-  '中文 (繁體)',
-  '日本語',
-  '한국어',
-  'Français',
-  'Deutsch',
-  'Español',
-  'Русский'
+  "Auto Detect",
+  "English",
+  "中文 (简体)",
+  "中文 (繁體)",
+  "日本語",
+  "한국어",
+  "Français",
+  "Deutsch",
+  "Español",
+  "Русский"
 ];
 
 const targetLanguages = [
-  'English',
-  '中文 (简体)',
-  '中文 (繁體)',
-  '日本語',
-  '한국어',
-  'Français',
-  'Deutsch',
-  'Español',
-  'Русский'
+  "English",
+  "中文 (简体)",
+  "中文 (繁體)",
+  "日本語",
+  "한국어",
+  "Français",
+  "Deutsch",
+  "Español",
+  "Русский"
 ];
 
 async function translate() {
   if (!sourceText.value.trim() || isTranslating.value) return;
-  
+
   isTranslating.value = true;
-  error.value = '';
-  targetText.value = '';
+  error.value = "";
+  targetText.value = "";
   copied.value = false;
 
   const prompt = `你是一个专业的翻译引擎。请将以下文本翻译为 ${targetLang.value}。
-${sourceLang.value !== 'Auto Detect' ? `原语言是 ${sourceLang.value}。` : '请自动检测原语言。'}
+${sourceLang.value !== "Auto Detect" ? `原语言是 ${sourceLang.value}。` : "请自动检测原语言。"}
 要求：
 1. 只返回翻译结果，不要任何解释说明。
 2. 保持原意和语气。
@@ -87,8 +88,8 @@ ${sourceText.value}`;
 
   try {
     await streamGenericChatMessage(
-      { 
-        messages: [{ role: 'user', content: prompt }],
+      {
+        messages: [{ role: "user", content: prompt }],
         model: selectedModelId.value || undefined
       },
       {
@@ -105,13 +106,13 @@ ${sourceText.value}`;
       }
     );
   } catch (err: any) {
-    error.value = err.message || t('toolbox.aiTranslator.failed');
+    error.value = err.message || t("toolbox.aiTranslator.failed");
     isTranslating.value = false;
   }
 }
 
 function swapLangs() {
-  if (sourceLang.value !== 'Auto Detect') {
+  if (sourceLang.value !== "Auto Detect") {
     const temp = sourceLang.value;
     sourceLang.value = targetLang.value;
     targetLang.value = temp;
@@ -122,17 +123,21 @@ function swapLangs() {
 }
 
 function clearSource() {
-  sourceText.value = '';
-  targetText.value = '';
+  sourceText.value = "";
+  targetText.value = "";
 }
 
-function copyResult() {
+async function copyResult() {
   if (!targetText.value) return;
-  navigator.clipboard.writeText(targetText.value);
-  copied.value = true;
-  setTimeout(() => {
-    copied.value = false;
-  }, 2000);
+  try {
+    await copyToClipboard(targetText.value);
+    copied.value = true;
+    setTimeout(() => {
+      copied.value = false;
+    }, 2000);
+  } catch {
+    error.value = t("common.copyFailed");
+  }
 }
 </script>
 
@@ -142,12 +147,12 @@ function copyResult() {
       <div class="lang-group">
         <select v-model="sourceLang" class="lang-select">
           <option v-for="lang in sourceLanguages" :key="lang" :value="lang">
-            {{ lang === 'Auto Detect' ? '检测语言' : lang }}
+            {{ lang === "Auto Detect" ? "检测语言" : lang }}
           </option>
         </select>
       </div>
 
-      <button class="swap-btn" @click="swapLangs" :disabled="sourceLang === 'Auto Detect'" title="切换语言">
+      <button class="swap-btn" :disabled="sourceLang === 'Auto Detect'" title="切换语言" @click="swapLangs">
         <ArrowLeftRight :size="14" />
       </button>
 
@@ -162,24 +167,24 @@ function copyResult() {
 
     <div class="translator-panels">
       <div class="panel input-panel">
-        <textarea 
-          v-model="sourceText" 
-          :placeholder="t('toolbox.aiTranslator.sourcePlaceholder')" 
+        <textarea
+          v-model="sourceText"
+          :placeholder="t('toolbox.aiTranslator.sourcePlaceholder')"
           @keydown.ctrl.enter="translate"
           @keydown.meta.enter="translate"
         ></textarea>
         <div class="panel-footer">
           <div class="footer-left">
-            <button v-if="sourceText" class="icon-btn" @click="clearSource" title="清除">
+            <button v-if="sourceText" class="icon-btn" title="清除" @click="clearSource">
               <X :size="18" />
             </button>
           </div>
           <div class="footer-right">
-            <div class="hint">{{ t('toolbox.aiTranslator.shortcutHint') }}</div>
+            <div class="hint">{{ t("toolbox.aiTranslator.shortcutHint") }}</div>
             <button class="translate-btn" :disabled="isTranslating || !sourceText" @click="translate">
               <RefreshCw v-if="isTranslating" class="spin" :size="16" />
               <Sparkles v-else :size="16" />
-              {{ t('toolbox.aiTranslator.translate') }}
+              {{ t("toolbox.aiTranslator.translate") }}
             </button>
           </div>
         </div>
@@ -187,11 +192,7 @@ function copyResult() {
 
       <div class="panel output-panel">
         <div v-if="error" class="error-msg">{{ error }}</div>
-        <textarea 
-          readonly 
-          :value="targetText" 
-          :placeholder="t('toolbox.aiTranslator.targetPlaceholder')"
-        ></textarea>
+        <textarea readonly :value="targetText" :placeholder="t('toolbox.aiTranslator.targetPlaceholder')"></textarea>
         <div class="panel-footer">
           <div class="footer-left"></div>
           <div class="footer-right">
@@ -203,7 +204,12 @@ function copyResult() {
                 </option>
               </select>
             </div>
-            <button class="icon-btn copy-btn" v-if="targetText" @click="copyResult" :title="copied ? t('toolbox.aiTranslator.copied') : t('toolbox.aiTranslator.copy')">
+            <button
+              v-if="targetText"
+              class="icon-btn copy-btn"
+              :title="copied ? t('toolbox.aiTranslator.copied') : t('toolbox.aiTranslator.copy')"
+              @click="copyResult"
+            >
               <Check v-if="copied" :size="16" class="text-success" />
               <Copy v-else :size="16" />
             </button>
@@ -305,7 +311,7 @@ function copyResult() {
   justify-content: center;
   transition: all 0.2s;
   z-index: 10;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
 }
 
 .swap-btn:hover:not(:disabled) {
@@ -378,7 +384,8 @@ textarea::placeholder {
   padding: 8px 16px 16px;
 }
 
-.footer-left, .footer-right {
+.footer-left,
+.footer-right {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -420,7 +427,9 @@ textarea::placeholder {
   display: flex;
   align-items: center;
   gap: 8px;
-  transition: opacity 0.2s, transform 0.1s;
+  transition:
+    opacity 0.2s,
+    transform 0.1s;
 }
 
 .translate-btn:active:not(:disabled) {
@@ -437,8 +446,12 @@ textarea::placeholder {
 }
 
 @keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .text-success {

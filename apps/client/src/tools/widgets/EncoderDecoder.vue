@@ -3,6 +3,7 @@ import { ref, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { Copy, ArrowDownUp, Upload, Image as ImageIcon, Trash2 } from "@lucide/vue";
 import { useToast } from "../../composables/useToast";
+import { copyToClipboard } from "../../utils/clipboard";
 
 const { t } = useI18n();
 const { showToast } = useToast();
@@ -20,10 +21,14 @@ const errorMsg = ref("");
 const imageBase64 = ref<string>("");
 const fileInput = ref<HTMLInputElement | null>(null);
 
-function copy(text: string) {
+async function copy(text: string) {
   if (!text) return;
-  navigator.clipboard.writeText(text);
-  showToast(t("toolbox.encoderDecoder.copied"));
+  try {
+    await copyToClipboard(text);
+    showToast(t("toolbox.encoderDecoder.copied"));
+  } catch {
+    showToast(t("common.copyFailed"), "error");
+  }
 }
 
 function encode() {
