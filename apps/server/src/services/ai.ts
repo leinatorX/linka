@@ -47,16 +47,19 @@ interface ChatMessage {
 
 export type ReasoningEffort = "关闭" | "默认" | "低" | "中" | "高" | "最大";
 
-type StreamChunk = {
-  type: "text" | "reasoning";
-  text: string;
-} | {
-  type: "tool_call";
-  toolCall: AssistantToolPlan;
-} | {
-  type: "tool_result";
-  result: AssistantToolResult;
-};
+type StreamChunk =
+  | {
+      type: "text" | "reasoning";
+      text: string;
+    }
+  | {
+      type: "tool_call";
+      toolCall: AssistantToolPlan;
+    }
+  | {
+      type: "tool_result";
+      result: AssistantToolResult;
+    };
 
 interface AssistantResult {
   message: string;
@@ -99,13 +102,17 @@ function inferCategory(metadata: PageMetadata): string {
     ["NAS 与自托管", ["nas", "self-hosted", "synology", "homelab", "docker compose"]]
   ];
 
-  return rules.find(([, keywords]) => keywords.some((keyword) => {
-    if (/^[a-z0-9-]+$/.test(keyword) && keyword.length <= 3) {
-      return new RegExp(`\\b${keyword}\\b`, "i").test(text);
-    }
+  return (
+    rules.find(([, keywords]) =>
+      keywords.some((keyword) => {
+        if (/^[a-z0-9-]+$/.test(keyword) && keyword.length <= 3) {
+          return new RegExp(`\\b${keyword}\\b`, "i").test(text);
+        }
 
-    return text.includes(keyword);
-  }))?.[0] ?? "未分类";
+        return text.includes(keyword);
+      })
+    )?.[0] ?? "未分类"
+  );
 }
 
 function fallbackClassification(metadata: PageMetadata): AiClassification {
@@ -193,16 +200,16 @@ function buildAttachmentPrompt(message: string, attachments: AssistantAttachment
     return message;
   }
 
-  const attachmentText = attachments.map((attachment, index) => (
-    `${index + 1}. ${attachment.name}（${attachment.mimeType || "未知类型"}，${formatAttachmentSize(attachment.size)}）`
-  )).join("\n");
+  const attachmentText = attachments
+    .map(
+      (attachment, index) =>
+        `${index + 1}. ${attachment.name}（${attachment.mimeType || "未知类型"}，${formatAttachmentSize(attachment.size)}）`
+    )
+    .join("\n");
 
-  return [
-    message,
-    "",
-    "本轮用户附加了以下文件，请结合可识别的图片或视频内容以及文件信息回答：",
-    attachmentText
-  ].join("\n");
+  return [message, "", "本轮用户附加了以下文件，请结合可识别的图片或视频内容以及文件信息回答：", attachmentText].join(
+    "\n"
+  );
 }
 
 function buildOpenAiUserContent(message: string, attachments: AssistantAttachment[] = []): ChatMessageContent {
@@ -259,7 +266,9 @@ function hasVisualAttachments(attachments: AssistantAttachment[] = []) {
 
 function assertModelSupportsAttachments(active: ActiveAiConfig, attachments: AssistantAttachment[] = []) {
   if (hasVisualAttachments(attachments) && !active.model.supportsVision) {
-    throw new Error(`当前模型「${active.model.name}」未开启视觉理解能力。请在模型配置中开启“支持视觉理解”，或切换到支持图片/视频理解的模型。`);
+    throw new Error(
+      `当前模型「${active.model.name}」未开启视觉理解能力。请在模型配置中开启“支持视觉理解”，或切换到支持图片/视频理解的模型。`
+    );
   }
 }
 
@@ -311,7 +320,11 @@ function mapDeepSeekEffort(effort?: ReasoningEffort) {
   return undefined;
 }
 
-function applyOpenAiCompatibleReasoning(body: Record<string, unknown>, active: ActiveAiConfig, effort?: ReasoningEffort) {
+function applyOpenAiCompatibleReasoning(
+  body: Record<string, unknown>,
+  active: ActiveAiConfig,
+  effort?: ReasoningEffort
+) {
   if (!effort || effort === "默认") {
     return;
   }
@@ -335,9 +348,8 @@ function applyOpenAiCompatibleReasoning(body: Record<string, unknown>, active: A
       return;
     }
 
-    body.thinking = effort === "最大" && identity.includes("k2.6")
-      ? { type: "enabled", keep: "all" }
-      : { type: "enabled" };
+    body.thinking =
+      effort === "最大" && identity.includes("k2.6") ? { type: "enabled", keep: "all" } : { type: "enabled" };
     return;
   }
 
@@ -376,7 +388,6 @@ function applyOpenAiCompatibleReasoning(body: Record<string, unknown>, active: A
     body.reasoning_split = true;
     return;
   }
-
 }
 
 function mapAnthropicThinkingBudget(effort: ReasoningEffort, maxTokens: number) {
@@ -395,7 +406,11 @@ function mapAnthropicThinkingBudget(effort: ReasoningEffort, maxTokens: number) 
   };
 }
 
-function applyAnthropicCompatibleReasoning(body: Record<string, unknown>, active: ActiveAiConfig, effort?: ReasoningEffort) {
+function applyAnthropicCompatibleReasoning(
+  body: Record<string, unknown>,
+  active: ActiveAiConfig,
+  effort?: ReasoningEffort
+) {
   if (!effort || effort === "默认") {
     return;
   }
@@ -461,11 +476,16 @@ async function requestOpenAi(active: ActiveAiConfig, messages: ChatMessage[], js
     throw new Error(`AI 服务返回 ${response.status}：${(await response.text()).slice(0, 500)}`);
   }
 
-  const payload = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
+  const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
   return payload.choices?.[0]?.message?.content ?? "";
 }
 
-async function* streamOpenAi(active: ActiveAiConfig, messages: ChatMessage[], effort?: ReasoningEffort, tools?: unknown[]) {
+async function* streamOpenAi(
+  active: ActiveAiConfig,
+  messages: ChatMessage[],
+  effort?: ReasoningEffort,
+  tools?: unknown[]
+) {
   const body: Record<string, unknown> = {
     model: active.model.name,
     temperature: active.provider.temperature,
@@ -538,9 +558,10 @@ async function* streamOpenAi(active: ActiveAiConfig, messages: ChatMessage[], ef
         };
         const choice = payload.choices?.[0];
         const delta = choice?.delta;
-        const reasoning = delta?.reasoning_content
-          ?? delta?.reasoning
-          ?? delta?.reasoning_details?.map((item) => item.text ?? item.content ?? "").join("");
+        const reasoning =
+          delta?.reasoning_content ??
+          delta?.reasoning ??
+          delta?.reasoning_details?.map((item) => item.text ?? item.content ?? "").join("");
         if (reasoning) {
           yield { type: "reasoning", text: reasoning } satisfies StreamChunk;
         }
@@ -560,7 +581,7 @@ async function* streamOpenAi(active: ActiveAiConfig, messages: ChatMessage[], ef
             toolCallsMap.set(idx, existing);
           }
         }
-        
+
         if (choice && choice.finish_reason !== null && choice.finish_reason !== undefined) {
           streamFinished = true;
           break;
@@ -593,7 +614,10 @@ async function* streamOpenAi(active: ActiveAiConfig, messages: ChatMessage[], ef
 }
 
 async function requestAnthropic(active: ActiveAiConfig, messages: ChatMessage[]) {
-  const system = messages.filter((message) => message.role === "system").map((message) => getTextContent(message.content)).join("\n\n");
+  const system = messages
+    .filter((message) => message.role === "system")
+    .map((message) => getTextContent(message.content))
+    .join("\n\n");
   const conversation = messages
     .filter((message) => message.role !== "system")
     .map((message) => ({
@@ -621,12 +645,20 @@ async function requestAnthropic(active: ActiveAiConfig, messages: ChatMessage[])
     throw new Error(`AI 服务返回 ${response.status}：${(await response.text()).slice(0, 500)}`);
   }
 
-  const payload = await response.json() as { content?: Array<{ type?: string; text?: string }> };
+  const payload = (await response.json()) as { content?: Array<{ type?: string; text?: string }> };
   return payload.content?.find((item) => item.type === "text")?.text ?? "";
 }
 
-async function* streamAnthropic(active: ActiveAiConfig, messages: ChatMessage[], effort?: ReasoningEffort, tools?: unknown[]) {
-  const system = messages.filter((message) => message.role === "system").map((message) => getTextContent(message.content)).join("\n\n");
+async function* streamAnthropic(
+  active: ActiveAiConfig,
+  messages: ChatMessage[],
+  effort?: ReasoningEffort,
+  tools?: unknown[]
+) {
+  const system = messages
+    .filter((message) => message.role === "system")
+    .map((message) => getTextContent(message.content))
+    .join("\n\n");
   const conversation = messages
     .filter((message) => message.role !== "system")
     .map((message) => ({
@@ -704,7 +736,11 @@ async function* streamAnthropic(active: ActiveAiConfig, messages: ChatMessage[],
         if (payload.type === "content_block_start" && payload.content_block?.type === "tool_use") {
           currentToolCall = { name: payload.content_block.name ?? "", arguments: "" };
         }
-        if (payload.type === "content_block_delta" && payload.delta?.type === "input_json_delta" && payload.delta.partial_json) {
+        if (
+          payload.type === "content_block_delta" &&
+          payload.delta?.type === "input_json_delta" &&
+          payload.delta.partial_json
+        ) {
           if (currentToolCall) {
             currentToolCall.arguments += payload.delta.partial_json;
           }
@@ -750,26 +786,18 @@ async function requestAi(messages: ChatMessage[], options: { jsonMode?: boolean 
   return requestOpenAi(active, messages, Boolean(options.jsonMode));
 }
 
-async function* streamAi(messages: ChatMessage[], modelName?: string, effort?: ReasoningEffort): AsyncGenerator<StreamChunk> {
-  const active = getActiveAiConfig(modelName);
-
-  if (active.provider.apiFormat === "anthropic") {
-    yield* streamAnthropic(active, messages, effort);
-    return;
-  }
-
-  yield* streamOpenAi(active, messages, effort);
-}
-
 export async function classifyBookmark(metadata: PageMetadata, allowedCategories: string[]): Promise<AiClassification> {
   const prompt = buildClassifyBookmarkUserPrompt(metadata, allowedCategories);
 
   const settings = getAiSettings();
   try {
-    const content = await requestAi([
-      { role: "system", content: buildClassifyBookmarkSystemPrompt(settings.aiLanguage) },
-      { role: "user", content: prompt }
-    ], { jsonMode: true });
+    const content = await requestAi(
+      [
+        { role: "system", content: buildClassifyBookmarkSystemPrompt(settings.aiLanguage) },
+        { role: "user", content: prompt }
+      ],
+      { jsonMode: true }
+    );
     const parsed = JSON.parse(extractJsonObject(content)) as Partial<AiClassification>;
 
     return {
@@ -787,21 +815,31 @@ export async function classifyBookmark(metadata: PageMetadata, allowedCategories
   }
 }
 
-export async function generateAssistantReply(message: string, bookmarks: Array<ReturnType<typeof toBookmark>>, attachments: AssistantAttachment[] = [], webContext?: string): Promise<AssistantResult> {
+export async function generateAssistantReply(
+  message: string,
+  bookmarks: Array<ReturnType<typeof toBookmark>>,
+  attachments: AssistantAttachment[] = [],
+  webContext?: string
+): Promise<AssistantResult> {
   const prompt = buildAssistantUserPrompt({ message, bookmarks, webContext });
   const active = getActiveAiConfig();
   assertModelSupportsAttachments(active, attachments);
 
   const settings = getAiSettings();
-  const content = active.provider.apiFormat === "anthropic"
-    ? await requestAnthropic(active, [
-      { role: "system", content: buildAssistantChatSystemPrompt(settings.aiLanguage) },
-      { role: "user", content: buildAnthropicUserContent(prompt, attachments) }
-    ])
-    : await requestOpenAi(active, [
-    { role: "system", content: buildAssistantChatSystemPrompt(settings.aiLanguage) },
-      { role: "user", content: buildOpenAiUserContent(prompt, attachments) }
-    ], false);
+  const content =
+    active.provider.apiFormat === "anthropic"
+      ? await requestAnthropic(active, [
+          { role: "system", content: buildAssistantChatSystemPrompt(settings.aiLanguage) },
+          { role: "user", content: buildAnthropicUserContent(prompt, attachments) }
+        ])
+      : await requestOpenAi(
+          active,
+          [
+            { role: "system", content: buildAssistantChatSystemPrompt(settings.aiLanguage) },
+            { role: "user", content: buildOpenAiUserContent(prompt, attachments) }
+          ],
+          false
+        );
 
   return {
     message: content.trim() || "我暂时没有生成有效回复。"
@@ -833,18 +871,20 @@ export async function* streamAssistantReply(options: {
     { role: "system", content: buildAssistantChatSystemPrompt(settings.aiLanguage) },
     {
       role: "user",
-      content: active.provider.apiFormat === "anthropic"
-        ? buildAnthropicUserContent(prompt, options.attachments)
-        : buildOpenAiUserContent(prompt, options.attachments)
+      content:
+        active.provider.apiFormat === "anthropic"
+          ? buildAnthropicUserContent(prompt, options.attachments)
+          : buildOpenAiUserContent(prompt, options.attachments)
     }
   ];
 
   const maxSteps = 5;
 
   for (let step = 0; step < maxSteps; step++) {
-    const stream = active.provider.apiFormat === "anthropic"
-      ? streamAnthropic(active, messages, options.effort, options.tools)
-      : streamOpenAi(active, messages, options.effort, options.tools);
+    const stream =
+      active.provider.apiFormat === "anthropic"
+        ? streamAnthropic(active, messages, options.effort, options.tools)
+        : streamOpenAi(active, messages, options.effort, options.tools);
 
     let hasToolCall = false;
     let assistantMessageContent = "";
@@ -899,7 +939,10 @@ export async function* streamAssistantReply(options: {
     }
 
     if (toolResultContextText) {
-      messages.push({ role: "user", content: `(系统通知) 以下是工具执行的返回结果，请根据这些结果继续回答用户的问题：\n${toolResultContextText}` });
+      messages.push({
+        role: "user",
+        content: `(系统通知) 以下是工具执行的返回结果，请根据这些结果继续回答用户的问题：\n${toolResultContextText}`
+      });
     } else {
       messages.push({ role: "user", content: "(系统通知) 工具执行完毕但没有返回有用的文本结果，请继续回答。" });
     }
@@ -911,20 +954,31 @@ export async function planAssistantToolCall(options: {
   categories: string[];
   activeCategory?: string;
   history?: AssistantHistoryMessage[];
-  bookmarkHints: Array<Pick<ReturnType<typeof toBookmark>, "id" | "title" | "category" | "summary" | "description" | "url" | "domain">>;
+  bookmarkHints: Array<
+    Pick<ReturnType<typeof toBookmark>, "id" | "title" | "category" | "summary" | "description" | "url" | "domain">
+  >;
   webSearchEnabled?: boolean;
 }): Promise<AssistantToolPlan | null> {
   const prompt = buildAssistantToolUserPrompt(options);
 
   const settings = getAiSettings();
   try {
-    const content = await requestAi([
-      { role: "system", content: buildAssistantToolSystemPrompt({ webSearchEnabled: options.webSearchEnabled, aiLanguage: settings.aiLanguage }) },
-      { role: "user", content: prompt }
-    ], { jsonMode: true });
+    const content = await requestAi(
+      [
+        {
+          role: "system",
+          content: buildAssistantToolSystemPrompt({
+            webSearchEnabled: options.webSearchEnabled,
+            aiLanguage: settings.aiLanguage
+          })
+        },
+        { role: "user", content: prompt }
+      ],
+      { jsonMode: true }
+    );
     const parsed = JSON.parse(extractJsonObject(content)) as Partial<AssistantToolPlan>;
     const tool = typeof parsed.tool === "string" ? parsed.tool : "none";
-    
+
     const allowedToolsList: AssistantToolPlan["tool"][] = [
       "none",
       "list_bookmarks",
@@ -939,11 +993,11 @@ export async function planAssistantToolCall(options: {
       "archive_bookmark",
       "pin_bookmark"
     ];
-    
+
     if (options.webSearchEnabled) {
       allowedToolsList.push("web_search", "web_fetch");
     }
-    
+
     const allowedTools = new Set<AssistantToolPlan["tool"]>(allowedToolsList);
 
     if (!allowedTools.has(tool as AssistantToolPlan["tool"])) {
@@ -992,9 +1046,10 @@ export async function generateAssistantConversationTitle(options: {
   ];
 
   try {
-    const content = active.provider.apiFormat === "anthropic"
-      ? await requestAnthropic(active, messages)
-      : await requestOpenAi(active, messages, true);
+    const content =
+      active.provider.apiFormat === "anthropic"
+        ? await requestAnthropic(active, messages)
+        : await requestOpenAi(active, messages, true);
     const parsed = JSON.parse(extractJsonObject(content)) as Partial<{ title: string }>;
     const title = sanitizeConversationTitle(String(parsed.title ?? ""));
     return title || null;
@@ -1003,18 +1058,21 @@ export async function generateAssistantConversationTitle(options: {
   }
 }
 
-export async function testAiConnection(provider: {
-  id: string;
-  name: string;
-  apiFormat: "openai" | "anthropic";
-  baseUrl: string;
-  apiKey?: string;
-  temperature: number;
-}, model: {
-  id: string;
-  name: string;
-  maxTokens: number;
-}) {
+export async function testAiConnection(
+  provider: {
+    id: string;
+    name: string;
+    apiFormat: "openai" | "anthropic";
+    baseUrl: string;
+    apiKey?: string;
+    temperature: number;
+  },
+  model: {
+    id: string;
+    name: string;
+    maxTokens: number;
+  }
+) {
   const activeConfig = {
     provider: {
       ...provider,
@@ -1025,9 +1083,9 @@ export async function testAiConnection(provider: {
     },
     model
   } as ActiveAiConfig;
-  
+
   const messages = [{ role: "user" as const, content: "say ok" }];
-  
+
   if (provider.apiFormat === "anthropic") {
     return await requestAnthropic(activeConfig, messages);
   } else {
