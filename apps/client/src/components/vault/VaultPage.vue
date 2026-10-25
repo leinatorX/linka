@@ -118,7 +118,7 @@ async function quickCopy(item: VaultItemSummary, key: keyof VaultPayload) {
     // 点击时才请求明文，复制不要求展开或显示密码，也不保留详情缓存。
     const detail = await fetchDetail(item.id);
     if (!pageActive || !isUnlocked.value) return;
-    const text = detail.payload[key];
+    const text = detail.payload?.[key];
     if (typeof text !== "string" || !text) throw new Error(t("resourceLibrary.emptyField"));
     await copyToClipboard(text);
     if (!pageActive || !isUnlocked.value) return;

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import { requireAuth, requireAuthWithPasswordChanged } from "./services/auth.js";
+import type { FastifyRequest } from "fastify";
+import { getPrimaryUserId, requireAuth, requireAuthWithPasswordChanged } from "./services/auth.js";
 import { apiUserLimiter } from "./services/rateLimit.js";
 import { hasValidApiToken } from "./routes/shared.js";
 import { agentRulesRoutes } from "./routes/agentRules.routes.js";
@@ -30,6 +31,10 @@ export async function registerRoutes(app: FastifyInstance) {
     }
 
     if (hasValidApiToken(request)) {
+      // 外部令牌仍映射到首个本地账号，避免脚本调用绕过用户归属后读到全部数据。
+      // 不能调用 requireAuth：它在没有会话时会直接写 401，外部令牌请求会被误拒。
+      const ownerId = getPrimaryUserId();
+      if (ownerId) (request as FastifyRequest & { ownerId?: string }).ownerId = ownerId;
       return;
     }
 
@@ -46,6 +51,7 @@ export async function registerRoutes(app: FastifyInstance) {
       reply.header("Retry-After", String(limit.retryAfterSeconds));
       return reply.code(429).send({ message: `请求过于频繁，请 ${limit.retryAfterSeconds} 秒后再试。` });
     }
+    (request as FastifyRequest & { ownerId?: string }).ownerId = user.id;
   });
 
   await authRoutes(app);

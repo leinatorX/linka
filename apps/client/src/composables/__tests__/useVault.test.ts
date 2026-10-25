@@ -2,13 +2,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hooks = vi.hoisted(() => ({ cleanup: [] as Array<() => void> }));
 vi.mock("vue", async () => ({
-  ...await import("@vue/runtime-core"),
+  ...(await import("@vue/runtime-core")),
   onMounted: (callback: () => void) => callback(),
   onUnmounted: (callback: () => void) => hooks.cleanup.push(callback)
 }));
 vi.mock("../../api", () => ({
-  createVaultItem: vi.fn(), deleteVaultItem: vi.fn(), updateVaultItem: vi.fn(), resetVault: vi.fn(), setupVault: vi.fn(),
-  getVaultItemDetail: vi.fn(), getVaultStatus: vi.fn(), listVaultItems: vi.fn(), lockVault: vi.fn(), unlockVault: vi.fn()
+  createVaultItem: vi.fn(),
+  deleteVaultItem: vi.fn(),
+  updateVaultItem: vi.fn(),
+  resetVault: vi.fn(),
+  setupVault: vi.fn(),
+  getVaultItemDetail: vi.fn(),
+  getVaultMaterial: vi.fn(),
+  listVaultItems: vi.fn(),
+  lockVault: vi.fn(),
+  unlockVault: vi.fn(),
+  migrateVault: vi.fn()
+}));
+vi.mock("../../utils/vaultCrypto", () => ({
+  deriveVaultKey: vi.fn(async () => ({})),
+  deriveLegacyRawKey: vi.fn(async () => new Uint8Array(32)),
+  verifyVaultKey: vi.fn(async () => true),
+  verifyLegacyVaultKey: vi.fn(async () => true),
+  unwrapDataKey: vi.fn(async () => ({})),
+  createVaultVerifier: vi.fn(async () => "verifier"),
+  generateSalt: vi.fn(() => "ab".repeat(16)),
+  generateDataKey: vi.fn(() => new Uint8Array(32)),
+  wrapDataKey: vi.fn(async () => ({ encryptedPayload: "c", iv: "i", authTag: "t" })),
+  encryptPayload: vi.fn(async () => ({ encryptedPayload: "c", iv: "i", authTag: "t" })),
+  decryptPayload: vi.fn(async () => ({ password: "plain" }))
 }));
 
 beforeEach(() => {
@@ -27,7 +49,7 @@ beforeEach(() => {
   vi.stubGlobal("document", new EventTarget());
 });
 afterEach(() => {
-  hooks.cleanup.splice(0).forEach(callback => callback());
+  hooks.cleanup.splice(0).forEach((callback) => callback());
   vi.clearAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -37,12 +59,27 @@ async function unlockedVault() {
   const api = await import("../../api");
   vi.mocked(api.unlockVault).mockResolvedValue({ vaultToken: "session-one" });
   vi.mocked(api.listVaultItems).mockResolvedValue({ items: [] });
-  vi.mocked(api.getVaultStatus).mockResolvedValue({ isInitialized: true, isUnlocked: true });
   vi.mocked(api.lockVault).mockResolvedValue({ success: true });
+  vi.mocked(api.getVaultMaterial)
+    .mockResolvedValueOnce({
+      isInitialized: true,
+      isUnlocked: false,
+      salt: "00112233445566778899aabbccddeeff",
+      verifier: "verifier",
+      wrappedDataKey: { encryptedPayload: "cipher", iv: "iv", authTag: "tag" }
+    })
+    .mockResolvedValue({
+      isInitialized: true,
+      isUnlocked: true,
+      salt: "00112233445566778899aabbccddeeff",
+      verifier: "verifier",
+      wrappedDataKey: { encryptedPayload: "cipher", iv: "iv", authTag: "tag" }
+    });
   const module = await import("../useVault");
   const vault = module.useVault();
   module.useVaultSession();
   await vault.unlock("测试密码");
+  vi.mocked(api.getVaultMaterial).mockClear();
   return { vault, api };
 }
 
@@ -67,7 +104,7 @@ describe("保险箱应用级会话", () => {
     Object.defineProperty(activity, "isTrusted", { value: true });
     window.dispatchEvent(activity);
     expect(vault.isUnlocked.value).toBe(false);
-    expect(api.getVaultStatus).not.toHaveBeenCalled();
+    expect(api.getVaultMaterial).not.toHaveBeenCalled();
   });
 
   it("切换消费者保持解锁，15 分钟无操作自动锁定且不轮询续期", async () => {
@@ -75,7 +112,7 @@ describe("保险箱应用级会话", () => {
     expect((await import("../useVault")).useVault().isUnlocked.value).toBe(true);
     await vi.advanceTimersByTimeAsync(14 * 60_000);
     expect(vault.isUnlocked.value).toBe(true);
-    expect(api.getVaultStatus).not.toHaveBeenCalled();
+    expect(api.getVaultMaterial).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(vault.isUnlocked.value).toBe(false);
     expect(vault.items.value).toEqual([]);
@@ -85,7 +122,11 @@ describe("保险箱应用级会话", () => {
   it("锁定立即生效，迟到的详情不能恢复明文", async () => {
     const { vault, api } = await unlockedVault();
     let resolveDetail!: (value: any) => void;
-    vi.mocked(api.getVaultItemDetail).mockReturnValue(new Promise(resolve => { resolveDetail = resolve; }));
+    vi.mocked(api.getVaultItemDetail).mockReturnValue(
+      new Promise((resolve) => {
+        resolveDetail = resolve;
+      })
+    );
     const detail = vault.fetchDetail("item-one");
     const rejected = expect(detail).rejects.toThrow("锁定");
     await vault.lock();
@@ -97,7 +138,11 @@ describe("保险箱应用级会话", () => {
   it("迟到的解锁响应不能恢复已退出的会话", async () => {
     const { vault, api } = await unlockedVault();
     let resolveUnlock!: (value: { vaultToken: string }) => void;
-    vi.mocked(api.unlockVault).mockReturnValue(new Promise(resolve => { resolveUnlock = resolve; }));
+    vi.mocked(api.unlockVault).mockReturnValue(
+      new Promise((resolve) => {
+        resolveUnlock = resolve;
+      })
+    );
     const pending = vault.unlock("测试密码");
     await vault.lock();
     resolveUnlock({ vaultToken: "late-session" });
@@ -109,7 +154,12 @@ describe("保险箱应用级会话", () => {
   it("列表返回乱序时只保留最新筛选结果", async () => {
     const { vault, api } = await unlockedVault();
     let resolveOld!: (value: any) => void;
-    vi.mocked(api.listVaultItems).mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; }))
+    vi.mocked(api.listVaultItems)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveOld = resolve;
+        })
+      )
       .mockResolvedValueOnce({ items: [{ id: "new" }] as any });
     const old = vault.loadItems();
     await vault.loadItems();

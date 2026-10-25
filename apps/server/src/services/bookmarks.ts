@@ -8,6 +8,7 @@ import { generateEmbedding, calculateKeywordScore, cosineSimilarity, calculateHy
 import { upsertBookmarkVectorRecord, getAllBookmarkVectorRecords } from "../db.js";
 
 export interface BookmarkInput {
+  userId: string;
   url: string;
   title?: string;
   category?: string;
@@ -17,21 +18,22 @@ export interface BookmarkInput {
 }
 
 export interface BookmarkQuery {
+  userId: string;
   q?: string;
   category?: string;
   home?: boolean;
   archived?: boolean;
 }
 
-const selectAll = db.prepare("SELECT * FROM bookmarks ORDER BY pinned DESC, created_at DESC");
-const selectById = db.prepare("SELECT * FROM bookmarks WHERE id = ?");
-const selectByNormalizedUrl = db.prepare("SELECT * FROM bookmarks WHERE normalized_url = ?");
+const selectAll = db.prepare("SELECT * FROM bookmarks WHERE user_id = ? ORDER BY pinned DESC, created_at DESC");
+const selectById = db.prepare("SELECT * FROM bookmarks WHERE id = ? AND user_id = ?");
+const selectByNormalizedUrl = db.prepare("SELECT * FROM bookmarks WHERE normalized_url = ? AND user_id = ?");
 const insertBookmark = db.prepare(`
   INSERT INTO bookmarks (
-    id, url, normalized_url, title, description, summary, domain, favicon_url,
+    id, user_id, url, normalized_url, title, description, summary, domain, favicon_url,
     cover_image_url, category, pinned, show_on_home, archived, source, created_at, updated_at
   ) VALUES (
-    @id, @url, @normalized_url, @title, @description, @summary, @domain, @favicon_url,
+    @id, @user_id, @url, @normalized_url, @title, @description, @summary, @domain, @favicon_url,
     @cover_image_url, @category, @pinned, @show_on_home, @archived, @source, @created_at, @updated_at
   )
 `);
@@ -47,12 +49,12 @@ const updateBookmarkRecord = db.prepare(`
       domain = @domain,
       favicon_url = @favicon_url,
       updated_at = @updated_at
-  WHERE id = @id
+  WHERE id = @id AND user_id = @user_id
 `);
-const deleteBookmarkRecord = db.prepare("DELETE FROM bookmarks WHERE id = ?");
+const deleteBookmarkRecord = db.prepare("DELETE FROM bookmarks WHERE id = ? AND user_id = ?");
 
-export function listBookmarks(query: BookmarkQuery = {}) {
-  let bookmarks = (selectAll.all() as BookmarkRecord[]).map(toBookmark);
+export function listBookmarks(query: BookmarkQuery) {
+  let bookmarks = (selectAll.all(query.userId) as BookmarkRecord[]).map(toBookmark);
 
   if (query.archived !== undefined) {
     bookmarks = bookmarks.filter((bookmark) => bookmark.archived === query.archived);
@@ -71,48 +73,45 @@ export function listBookmarks(query: BookmarkQuery = {}) {
   if (query.q) {
     const keyword = query.q.toLowerCase();
     const queryVector = generateEmbedding(keyword);
-    const vectors = getAllBookmarkVectorRecords();
-    const vectorMap = new Map(vectors.map(v => [v.bookmark_id, v.embedding_json]));
+    const vectors = getAllBookmarkVectorRecords(bookmarks.map((bookmark) => bookmark.id));
+    const vectorMap = new Map(vectors.map((v) => [v.bookmark_id, v.embedding_json]));
 
-    bookmarks = bookmarks.map((bookmark) => {
-      const content = [
-        bookmark.title,
-        bookmark.description,
-        bookmark.summary,
-        bookmark.domain,
-        bookmark.category
-      ].join(" ").toLowerCase();
-      
-      const keywordScore = calculateKeywordScore(content, keyword);
-      
-      let vectorScore = 0;
-      const embeddingJson = vectorMap.get(bookmark.id);
-      if (embeddingJson) {
-        try {
-          const vec = JSON.parse(embeddingJson);
-          vectorScore = cosineSimilarity(vec, queryVector);
-        } catch {}
-      }
-      
-      const score = calculateHybridScore(vectorScore, keywordScore);
-      return { bookmark, score };
-    })
-    .filter(item => item.score > 0.1 || item.bookmark.title.toLowerCase().includes(keyword))
-    .sort((a, b) => b.score - a.score)
-    .map(item => item.bookmark);
+    bookmarks = bookmarks
+      .map((bookmark) => {
+        const content = [bookmark.title, bookmark.description, bookmark.summary, bookmark.domain, bookmark.category]
+          .join(" ")
+          .toLowerCase();
+
+        const keywordScore = calculateKeywordScore(content, keyword);
+
+        let vectorScore = 0;
+        const embeddingJson = vectorMap.get(bookmark.id);
+        if (embeddingJson) {
+          try {
+            const vec = JSON.parse(embeddingJson);
+            vectorScore = cosineSimilarity(vec, queryVector);
+          } catch {}
+        }
+
+        const score = calculateHybridScore(vectorScore, keywordScore);
+        return { bookmark, score };
+      })
+      .filter((item) => item.score > 0.1 || item.bookmark.title.toLowerCase().includes(keyword))
+      .sort((a, b) => b.score - a.score)
+      .map((item) => item.bookmark);
   }
 
   return bookmarks;
 }
 
-export function getBookmarkById(id: string) {
-  const record = selectById.get(id) as BookmarkRecord | undefined;
+export function getBookmarkById(id: string, userId: string) {
+  const record = selectById.get(id, userId) as BookmarkRecord | undefined;
   return record ? toBookmark(record) : null;
 }
 
 export async function createBookmark(input: BookmarkInput) {
   const normalizedUrl = normalizeUrl(input.url);
-  const existing = selectByNormalizedUrl.get(normalizedUrl) as BookmarkRecord | undefined;
+  const existing = selectByNormalizedUrl.get(normalizedUrl, input.userId) as BookmarkRecord | undefined;
 
   if (existing) {
     return { status: "exists", bookmark: toBookmark(existing) };
@@ -133,12 +132,16 @@ export async function createBookmark(input: BookmarkInput) {
     };
   }
 
-  const ai = await classifyBookmark({ ...metadata, title: input.title || metadata.title }, getCategoryNames());
-  const category = normalizeCategoryName(input.category || ai.category);
-  ensureCategory(category);
+  const ai = await classifyBookmark(
+    { ...metadata, title: input.title || metadata.title },
+    getCategoryNames(input.userId)
+  );
+  const category = normalizeCategoryName(input.category || ai.category, input.userId);
+  ensureCategory(category, input.userId);
   const now = new Date().toISOString();
   const record: BookmarkRecord = {
     id: crypto.randomUUID(),
+    user_id: input.userId,
     url: input.url,
     normalized_url: normalizedUrl,
     title: ai.title || input.title || metadata.title,
@@ -157,15 +160,15 @@ export async function createBookmark(input: BookmarkInput) {
   };
 
   insertBookmark.run(record);
-  
+
   const contentForEmbedding = `${record.title} ${record.description} ${record.summary} ${record.domain} ${record.category}`;
   upsertBookmarkVectorRecord(record.id, generateEmbedding(contentForEmbedding));
-  
+
   return { status: "saved", bookmark: toBookmark(record) };
 }
 
-export function updateBookmark(id: string, patch: Record<string, unknown>) {
-  const current = getBookmarkById(id);
+export function updateBookmark(id: string, userId: string, patch: Record<string, unknown>) {
+  const current = getBookmarkById(id, userId);
   if (!current) {
     return null;
   }
@@ -183,9 +186,10 @@ export function updateBookmark(id: string, patch: Record<string, unknown>) {
 
   const next = {
     id,
+    user_id: userId,
     title: String(patch.title ?? current.title),
     summary: String(patch.summary ?? current.summary),
-    category: normalizeCategoryName(String(patch.category ?? current.category)),
+    category: normalizeCategoryName(String(patch.category ?? current.category), userId),
     pinned: typeof patch.pinned === "boolean" ? Number(patch.pinned) : Number(current.pinned),
     show_on_home: typeof patch.showOnHome === "boolean" ? Number(patch.showOnHome) : Number(current.showOnHome),
     archived: typeof patch.archived === "boolean" ? Number(patch.archived) : Number(current.archived),
@@ -196,16 +200,16 @@ export function updateBookmark(id: string, patch: Record<string, unknown>) {
   };
 
   updateBookmarkRecord.run(next);
-  const updated = getBookmarkById(id);
-  
+  const updated = getBookmarkById(id, userId);
+
   if (updated) {
     const contentForEmbedding = `${updated.title} ${updated.description} ${updated.summary} ${updated.domain} ${updated.category}`;
     upsertBookmarkVectorRecord(updated.id, generateEmbedding(contentForEmbedding));
   }
-  
+
   return updated;
 }
 
-export function deleteBookmark(id: string) {
-  return deleteBookmarkRecord.run(id).changes > 0;
+export function deleteBookmark(id: string, userId: string) {
+  return deleteBookmarkRecord.run(id, userId).changes > 0;
 }

@@ -4,24 +4,32 @@ import { db, type CategoryRecord } from "../db.js";
 const DEFAULT_CATEGORY = "未分类";
 const DEFAULT_CATEGORIES = ["AI 工具", "开发工具", "设计资源", DEFAULT_CATEGORY];
 
-const selectCategories = db.prepare("SELECT * FROM categories ORDER BY sort_order ASC, created_at ASC");
-const selectCategoryByName = db.prepare("SELECT * FROM categories WHERE name = ?");
-const selectMaxSortOrder = db.prepare("SELECT COALESCE(MAX(sort_order), -1) AS value FROM categories");
+const selectCategories = db.prepare(
+  "SELECT * FROM categories WHERE user_id = ? ORDER BY sort_order ASC, created_at ASC"
+);
+const selectCategoryByName = db.prepare("SELECT * FROM categories WHERE name = ? AND user_id = ?");
+const selectMaxSortOrder = db.prepare(
+  "SELECT COALESCE(MAX(sort_order), -1) AS value FROM categories WHERE user_id = ?"
+);
 const insertCategoryRecord = db.prepare(`
-  INSERT INTO categories (id, name, slug, sort_order, created_at, updated_at)
-  VALUES (@id, @name, @slug, @sort_order, @created_at, @updated_at)
+  INSERT INTO categories (id, user_id, name, slug, sort_order, created_at, updated_at)
+  VALUES (@id, @user_id, @name, @slug, @sort_order, @created_at, @updated_at)
 `);
 const updateCategoryRecord = db.prepare(`
   UPDATE categories
   SET name = @name,
       slug = @slug,
       updated_at = @updated_at
-  WHERE id = @id
+  WHERE id = @id AND user_id = @user_id
 `);
-const deleteCategoryRecord = db.prepare("DELETE FROM categories WHERE id = ?");
-const reassignBookmarkCategory = db.prepare("UPDATE bookmarks SET category = ? WHERE category = ?");
-const selectBookmarkCategories = db.prepare("SELECT DISTINCT category FROM bookmarks WHERE category IS NOT NULL AND category != ''");
-const updateCategorySortOrder = db.prepare("UPDATE categories SET sort_order = ?, updated_at = ? WHERE id = ?");
+const deleteCategoryRecord = db.prepare("DELETE FROM categories WHERE id = ? AND user_id = ?");
+const reassignBookmarkCategory = db.prepare("UPDATE bookmarks SET category = ? WHERE category = ? AND user_id = ?");
+const selectBookmarkCategories = db.prepare(
+  "SELECT DISTINCT category FROM bookmarks WHERE user_id = ? AND category IS NOT NULL AND category != ''"
+);
+const updateCategorySortOrder = db.prepare(
+  "UPDATE categories SET sort_order = ?, updated_at = ? WHERE id = ? AND user_id = ?"
+);
 
 function slugify(name: string): string {
   const normalized = name.trim().toLowerCase();
@@ -34,8 +42,8 @@ function slugify(name: string): string {
   return asciiSlug || `category-${crypto.randomUUID().slice(0, 8)}`;
 }
 
-function nextSortOrder(): number {
-  const row = selectMaxSortOrder.get() as { value: number };
+function nextSortOrder(userId: string): number {
+  const row = selectMaxSortOrder.get(userId) as { value: number };
   return row.value + 1;
 }
 
@@ -50,13 +58,13 @@ export function toCategory(record: CategoryRecord) {
   };
 }
 
-export function listCategories() {
-  return (selectCategories.all() as CategoryRecord[]).map(toCategory);
+export function listCategories(userId: string) {
+  return (selectCategories.all(userId) as CategoryRecord[]).map(toCategory);
 }
 
-export function ensureCategory(name: string) {
+export function ensureCategory(name: string, userId: string) {
   const normalizedName = name.trim() || DEFAULT_CATEGORY;
-  const existing = selectCategoryByName.get(normalizedName) as CategoryRecord | undefined;
+  const existing = selectCategoryByName.get(normalizedName, userId) as CategoryRecord | undefined;
   if (existing) {
     return toCategory(existing);
   }
@@ -64,9 +72,10 @@ export function ensureCategory(name: string) {
   const now = new Date().toISOString();
   const record: CategoryRecord = {
     id: crypto.randomUUID(),
+    user_id: userId,
     name: normalizedName,
     slug: slugify(normalizedName),
-    sort_order: nextSortOrder(),
+    sort_order: nextSortOrder(userId),
     created_at: now,
     updated_at: now
   };
@@ -75,17 +84,17 @@ export function ensureCategory(name: string) {
   return toCategory(record);
 }
 
-export function createCategory(name: string) {
-  return ensureCategory(name);
+export function createCategory(name: string, userId: string) {
+  return ensureCategory(name, userId);
 }
 
-export function updateCategory(id: string, name: string) {
+export function updateCategory(id: string, name: string, userId: string) {
   const normalizedName = name.trim();
   if (!normalizedName) {
     return null;
   }
 
-  const current = (selectCategories.all() as CategoryRecord[]).find((category) => category.id === id);
+  const current = (selectCategories.all(userId) as CategoryRecord[]).find((category) => category.id === id);
   if (!current || current.name === DEFAULT_CATEGORY) {
     return null;
   }
@@ -93,36 +102,37 @@ export function updateCategory(id: string, name: string) {
   const now = new Date().toISOString();
   updateCategoryRecord.run({
     id,
+    user_id: userId,
     name: normalizedName,
     slug: slugify(normalizedName),
     updated_at: now
   });
-  reassignBookmarkCategory.run(normalizedName, current.name);
+  reassignBookmarkCategory.run(normalizedName, current.name, userId);
 
-  const updated = selectCategoryByName.get(normalizedName) as CategoryRecord | undefined;
+  const updated = selectCategoryByName.get(normalizedName, userId) as CategoryRecord | undefined;
   return updated ? toCategory(updated) : null;
 }
 
-export function deleteCategory(id: string) {
-  const current = (selectCategories.all() as CategoryRecord[]).find((category) => category.id === id);
+export function deleteCategory(id: string, userId: string) {
+  const current = (selectCategories.all(userId) as CategoryRecord[]).find((category) => category.id === id);
   if (!current || current.name === DEFAULT_CATEGORY) {
     return false;
   }
 
-  ensureCategory(DEFAULT_CATEGORY);
-  reassignBookmarkCategory.run(DEFAULT_CATEGORY, current.name);
-  return deleteCategoryRecord.run(id).changes > 0;
+  ensureCategory(DEFAULT_CATEGORY, userId);
+  reassignBookmarkCategory.run(DEFAULT_CATEGORY, current.name, userId);
+  return deleteCategoryRecord.run(id, userId).changes > 0;
 }
 
-export function getCategoryNames() {
-  return listCategories().map((category) => category.name);
+export function getCategoryNames(userId: string) {
+  return listCategories(userId).map((category) => category.name);
 }
 
 // 批量重排分类：按 orderedIds 数组顺序依次分配 sort_order = 0, 1, 2...
 // 一次事务保证原子性；orderedIds 中找不到的 id 静默跳过（已被删除/不属于当前集合）。
 // 不在 orderedIds 中的分类按"末尾补齐"处理：保留其相对位置。
-export function reorderCategories(orderedIds: string[]) {
-  const all = selectCategories.all() as CategoryRecord[];
+export function reorderCategories(orderedIds: string[], userId: string) {
+  const all = selectCategories.all(userId) as CategoryRecord[];
   const allById = new Map(all.map((category) => [category.id, category]));
   const known = new Set(all.map((category) => category.id));
 
@@ -140,31 +150,31 @@ export function reorderCategories(orderedIds: string[]) {
       if (!record) {
         return;
       }
-      updateCategorySortOrder.run(index, now, id);
+      updateCategorySortOrder.run(index, now, id, userId);
     });
   });
 
   transaction(finalOrder);
-  return listCategories();
+  return listCategories(userId);
 }
 
-export function normalizeCategoryName(name: string) {
+export function normalizeCategoryName(name: string, userId: string) {
   const trimmed = name.trim();
   if (!trimmed) {
     return DEFAULT_CATEGORY;
   }
 
-  const names = new Set(getCategoryNames());
+  const names = new Set(getCategoryNames(userId));
   return names.has(trimmed) ? trimmed : DEFAULT_CATEGORY;
 }
 
-export function initializeCategories() {
+export function initializeCategories(userId: string) {
   for (const name of DEFAULT_CATEGORIES) {
-    ensureCategory(name);
+    ensureCategory(name, userId);
   }
 
-  const rows = selectBookmarkCategories.all() as Array<{ category: string }>;
+  const rows = selectBookmarkCategories.all(userId) as Array<{ category: string }>;
   for (const row of rows) {
-    ensureCategory(row.category);
+    ensureCategory(row.category, userId);
   }
 }

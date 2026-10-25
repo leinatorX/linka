@@ -15,13 +15,15 @@ import swaggerUi from "@fastify/swagger-ui";
 
 const app = Fastify({
   logger: true,
-  bodyLimit: 100 * 1024 * 1024,
+  // 头像接口单独限制为 2MB。这里只覆盖助手附件：最多 4 个、单个原文 8MB，
+  // base64 后约 11MB，再留 JSON 包装余量，避免 100MB 请求把进程打满。
+  bodyLimit: 48 * 1024 * 1024,
   // 反向代理场景下开启后，request.ip 才是真实客户端 IP，登录限流才能准确生效。
   trustProxy: config.trustProxy
 });
 
-initializeCategories();
-initializeAuth();
+const primaryUser = initializeAuth();
+if (primaryUser) initializeCategories(primaryUser.id);
 
 // 跨域白名单：默认只放行本机开发端口、应用自身地址与浏览器扩展来源；
 // 对外网署时通过 LINKA_ALLOWED_ORIGINS 指定具体域名，用 "*" 可临时放开全部来源。

@@ -15,8 +15,14 @@ export interface AssistantToolResult {
 }
 
 export interface AssistantToolContext {
+  userId: string;
   activeCategory?: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
+}
+
+function ownerId(context?: AssistantToolContext) {
+  if (!context?.userId) throw new Error("缺少当前用户");
+  return context.userId;
 }
 
 function asText(value: unknown) {
@@ -35,12 +41,15 @@ function isRealCategoryName(value: string) {
   return Boolean(value && !/^(首页|全部|所有|未指定)$/.test(value));
 }
 
-function pickCategoryFromMessage(message: string) {
-  return listCategories().find((category) => message.includes(category.name))?.name;
+function pickCategoryFromMessage(message: string, context?: AssistantToolContext) {
+  return listCategories(ownerId(context)).find((category) => message.includes(category.name))?.name;
 }
 
 function pickDefaultCategory(message: string, context?: AssistantToolContext) {
-  return pickCategoryFromMessage(message) || (isRealCategoryName(context?.activeCategory ?? "") ? context?.activeCategory : undefined);
+  return (
+    pickCategoryFromMessage(message, context) ||
+    (isRealCategoryName(context?.activeCategory ?? "") ? context?.activeCategory : undefined)
+  );
 }
 
 function extractUrls(text: string) {
@@ -49,7 +58,7 @@ function extractUrls(text: string) {
     .filter(isValidUrl);
 }
 
-function findBookmarkByUrl(url: string) {
+function findBookmarkByUrl(url: string, context?: AssistantToolContext) {
   let normalizedUrl = "";
   try {
     normalizedUrl = normalizeUrl(url);
@@ -57,16 +66,18 @@ function findBookmarkByUrl(url: string) {
     return null;
   }
 
-  return listBookmarks({ archived: false }).find((bookmark) => (
-    bookmark.normalizedUrl === normalizedUrl || bookmark.url === url
-  )) ?? null;
+  return (
+    listBookmarks({ userId: ownerId(context), archived: false }).find(
+      (bookmark) => bookmark.normalizedUrl === normalizedUrl || bookmark.url === url
+    ) ?? null
+  );
 }
 
 function pickRecentBookmarkFromHistory(context?: AssistantToolContext) {
   const history = context?.history ?? [];
   for (const item of [...history].reverse()) {
     for (const url of extractUrls(item.content).reverse()) {
-      const bookmark = findBookmarkByUrl(url);
+      const bookmark = findBookmarkByUrl(url, context);
       if (bookmark) {
         return bookmark;
       }
@@ -98,7 +109,9 @@ function isAffirmativeReply(message: string) {
 
 function inferSlashCommandToolPlan(message: string): AssistantToolPlan | null {
   const normalized = message.trim();
-  const match = normalized.match(/^\/(搜索|搜尋|搜寻|search|联网搜索|網絡搜索|网络搜索|fetch|抓取|读取网页|讀取網頁)\s+([\s\S]+)$/i);
+  const match = normalized.match(
+    /^\/(搜索|搜尋|搜寻|search|联网搜索|網絡搜索|网络搜索|fetch|抓取|读取网页|讀取網頁)\s+([\s\S]+)$/i
+  );
   if (!match) {
     return null;
   }
@@ -133,7 +146,9 @@ function isLocalSearchIntent(message: string) {
 }
 
 function isVagueSearchQuery(query: string) {
-  return /^(一下|一下啊|一下吧|下|啊|吧|这个|这个吧|刚才那个|上面那个|继续|搜一下|搜索一下)[\s。！!]*$/i.test(query.trim());
+  return /^(一下|一下啊|一下吧|下|啊|吧|这个|这个吧|刚才那个|上面那个|继续|搜一下|搜索一下)[\s。！!]*$/i.test(
+    query.trim()
+  );
 }
 
 function extractRecentSearchTopic(context?: AssistantToolContext) {
@@ -153,7 +168,9 @@ function extractRecentSearchTopic(context?: AssistantToolContext) {
       return asText(slashPlan.arguments.query);
     }
 
-    const explicitMatch = content.match(/^(?:帮我|请|麻烦)?(?:联网)?(?:搜索|搜一下|查一下|查询|查找|网上搜|網上搜|搜索一下)\s*([\s\S]+)$/i);
+    const explicitMatch = content.match(
+      /^(?:帮我|请|麻烦)?(?:联网)?(?:搜索|搜一下|查一下|查询|查找|网上搜|網上搜|搜索一下)\s*([\s\S]+)$/i
+    );
     const explicitQuery = explicitMatch?.[1]?.trim();
     if (explicitQuery && !isVagueSearchQuery(explicitQuery)) {
       return explicitQuery;
@@ -170,7 +187,9 @@ function isTimelyExternalInfoQuery(message: string) {
     return false;
   }
 
-  return /(新闻|資訊|资讯|最新|今日|今天|现在|实时|热点|赛程|比分|价格|股价|天气|预警|名单|阵容|排名|结果|开奖结果|发布|更新|公告)/i.test(message);
+  return /(新闻|資訊|资讯|最新|今日|今天|现在|实时|热点|赛程|比分|价格|股价|天气|预警|名单|阵容|排名|结果|开奖结果|发布|更新|公告)/i.test(
+    message
+  );
 }
 
 function inferDirectWebSearchToolPlan(message: string, context?: AssistantToolContext): AssistantToolPlan | null {
@@ -184,7 +203,9 @@ function inferDirectWebSearchToolPlan(message: string, context?: AssistantToolCo
     return null;
   }
 
-  const match = normalized.match(/^(?:帮我|请|麻烦)?(?:联网)?(?:搜索|搜一下|查一下|查询|查找|网上搜|網上搜|搜索一下)\s*([\s\S]*)$/i);
+  const match = normalized.match(
+    /^(?:帮我|请|麻烦)?(?:联网)?(?:搜索|搜一下|查一下|查询|查找|网上搜|網上搜|搜索一下)\s*([\s\S]*)$/i
+  );
   let query = match?.[1]?.trim() ?? "";
   if (match && !query) {
     query = extractRecentSearchTopic(context);
@@ -223,7 +244,9 @@ export function inferAssistantToolPlan(message: string, context?: AssistantToolC
 
   const url = extractFirstUrl(message);
   if (!url || !isValidUrl(url)) {
-    const category = pickCategoryFromMessage(message) || (isAffirmativeReply(message) ? pickRecentCategoryFromHistory(context) : undefined);
+    const category =
+      pickCategoryFromMessage(message) ||
+      (isAffirmativeReply(message) ? pickRecentCategoryFromHistory(context) : undefined);
     const bookmark = pickRecentBookmarkFromHistory(context);
     if (category && bookmark && (isMoveToCategoryIntent(message) || isAffirmativeReply(message))) {
       return {
@@ -263,22 +286,25 @@ function formatBookmarkList(bookmarks: ReturnType<typeof listBookmarks>) {
     return "没有找到匹配的书签。";
   }
 
-  return bookmarks.slice(0, 10).map((bookmark, index) => (
-    [
-      `${index + 1}. ${bookmark.title}`,
-      `分类：${bookmark.category}`,
-      bookmark.summary ? `摘要：${bookmark.summary}` : `网页描述：${bookmark.description || "暂无摘要"}`,
-      `链接：${bookmark.url}`
-    ].join("\n")
-  )).join("\n\n");
+  return bookmarks
+    .slice(0, 10)
+    .map((bookmark, index) =>
+      [
+        `${index + 1}. ${bookmark.title}`,
+        `分类：${bookmark.category}`,
+        bookmark.summary ? `摘要：${bookmark.summary}` : `网页描述：${bookmark.description || "暂无摘要"}`,
+        `链接：${bookmark.url}`
+      ].join("\n")
+    )
+    .join("\n\n");
 }
 
-function findCategory(value: string) {
+function findCategory(value: string, context?: AssistantToolContext) {
   if (!value) {
     return null;
   }
 
-  return listCategories().find((category) => category.id === value || category.name === value) ?? null;
+  return listCategories(ownerId(context)).find((category) => category.id === value || category.name === value) ?? null;
 }
 
 function resolveBookmarks(args: Record<string, unknown>, context?: AssistantToolContext) {
@@ -287,27 +313,31 @@ function resolveBookmarks(args: Record<string, unknown>, context?: AssistantTool
   const category = asText(args.category || args.from);
 
   if (id) {
-    const bookmark = getBookmarkById(id);
+    const bookmark = getBookmarkById(id, ownerId(context));
     return bookmark ? [bookmark] : [];
   }
 
   if (category && /全部|所有/.test(query || "")) {
-    return listBookmarks({ category, archived: false });
+    return listBookmarks({ userId: ownerId(context), category, archived: false });
   }
 
   if (query) {
-    return listBookmarks({ q: query, archived: false });
+    return listBookmarks({ userId: ownerId(context), q: query, archived: false });
   }
 
   if (category) {
-    return listBookmarks({ category, archived: false });
+    return listBookmarks({ userId: ownerId(context), category, archived: false });
   }
 
   const recentBookmark = pickRecentBookmarkFromHistory(context);
   return recentBookmark ? [recentBookmark] : [];
 }
 
-export async function executeAssistantToolPlan(plan: AssistantToolPlan, message: string, context?: AssistantToolContext): Promise<AssistantToolResult | null> {
+export async function executeAssistantToolPlan(
+  plan: AssistantToolPlan,
+  message: string,
+  context?: AssistantToolContext
+): Promise<AssistantToolResult | null> {
   if (plan.tool === "none" || plan.confidence < 0.55) {
     return null;
   }
@@ -324,13 +354,16 @@ export async function executeAssistantToolPlan(plan: AssistantToolPlan, message:
 
   if (plan.tool === "list_bookmarks") {
     const results = listBookmarks({
+      userId: ownerId(context),
       q: asText(args.q || args.query),
       category: asText(args.category) || undefined,
       archived: asBoolean(args.archived)
     }).slice(0, 20);
     return {
       type: "search_results",
-      message: results.length ? `找到 ${results.length} 条匹配书签：\n\n${formatBookmarkList(results)}` : "没有找到匹配的书签。",
+      message: results.length
+        ? `找到 ${results.length} 条匹配书签：\n\n${formatBookmarkList(results)}`
+        : "没有找到匹配的书签。",
       results
     };
   }
@@ -343,9 +376,10 @@ export async function executeAssistantToolPlan(plan: AssistantToolPlan, message:
 
     const category = asText(args.category) || pickDefaultCategory(message, context) || "";
     if (category) {
-      createCategory(category);
+      createCategory(category, ownerId(context));
     }
     const result = await createBookmark({
+      userId: ownerId(context),
       url,
       title: asText(args.title) || undefined,
       category: category || undefined,
@@ -353,7 +387,10 @@ export async function executeAssistantToolPlan(plan: AssistantToolPlan, message:
     });
     return {
       type: "bookmark_saved",
-      message: result.status === "exists" ? "这个链接已经在收藏夹里。" : `已收藏「${result.bookmark.title}」，归类到「${result.bookmark.category}」。`,
+      message:
+        result.status === "exists"
+          ? "这个链接已经在收藏夹里。"
+          : `已收藏「${result.bookmark.title}」，归类到「${result.bookmark.category}」。`,
       bookmark: result.bookmark,
       changed: result.status !== "exists",
       categoriesChanged: Boolean(category)
@@ -361,10 +398,12 @@ export async function executeAssistantToolPlan(plan: AssistantToolPlan, message:
   }
 
   if (plan.tool === "list_categories") {
-    const categories = listCategories();
+    const categories = listCategories(ownerId(context));
     return {
       type: "tool_result",
-      message: categories.length ? `当前共有 ${categories.length} 个分类：${categories.map((category) => category.name).join("、")}` : "当前还没有分类。"
+      message: categories.length
+        ? `当前共有 ${categories.length} 个分类：${categories.map((category) => category.name).join("、")}`
+        : "当前还没有分类。"
     };
   }
 
@@ -374,7 +413,7 @@ export async function executeAssistantToolPlan(plan: AssistantToolPlan, message:
       return { type: "message", message: "请告诉我要创建的分类名称。" };
     }
 
-    const category = createCategory(name);
+    const category = createCategory(name, ownerId(context));
     return {
       type: "tool_result",
       message: `已创建分类「${category.name}」。`,
@@ -386,14 +425,14 @@ export async function executeAssistantToolPlan(plan: AssistantToolPlan, message:
   if (plan.tool === "update_category") {
     const from = asText(args.id || args.from || args.category);
     const name = asText(args.name || args.to);
-    const category = findCategory(from);
+    const category = findCategory(from, context);
     if (!category || !name) {
       return { type: "message", message: "没有找到要修改的分类，或缺少新的分类名称。" };
     }
 
     let updated;
     try {
-      updated = updateCategory(category.id, name);
+      updated = updateCategory(category.id, name, ownerId(context));
     } catch {
       return { type: "message", message: "这个分类名称已经存在，不能重复命名。" };
     }
@@ -410,16 +449,19 @@ export async function executeAssistantToolPlan(plan: AssistantToolPlan, message:
   }
 
   if (plan.tool === "delete_category") {
-    const target = findCategory(asText(args.id || args.name || args.category));
+    const target = findCategory(asText(args.id || args.name || args.category), context);
     if (!target) {
       return { type: "message", message: "没有找到要删除的分类。" };
     }
 
     if (!hasConfirmation(message)) {
-      return { type: "message", message: `删除分类「${target.name}」会把相关书签归入“未分类”。请明确回复“确认删除分类 ${target.name}”。` };
+      return {
+        type: "message",
+        message: `删除分类「${target.name}」会把相关书签归入“未分类”。请明确回复“确认删除分类 ${target.name}”。`
+      };
     }
 
-    const deleted = deleteCategory(target.id);
+    const deleted = deleteCategory(target.id, ownerId(context));
     return {
       type: "tool_result",
       message: deleted ? `已删除分类「${target.name}」，相关书签已归入“未分类”。` : "这个分类不存在或不可删除。",
@@ -445,8 +487,10 @@ export async function executeAssistantToolPlan(plan: AssistantToolPlan, message:
       };
     }
 
-    createCategory(category);
-    const updated = targets.map((bookmark) => updateBookmark(bookmark.id, { category })).filter(Boolean);
+    createCategory(category, ownerId(context));
+    const updated = targets
+      .map((bookmark) => updateBookmark(bookmark.id, ownerId(context), { category }))
+      .filter(Boolean);
     return {
       type: "tool_result",
       message: `已将 ${updated.length} 条书签移动到「${category}」。`,
@@ -481,12 +525,12 @@ export async function executeAssistantToolPlan(plan: AssistantToolPlan, message:
       if (title) patch.title = title;
       if (summary) patch.summary = summary;
       if (category) {
-        createCategory(category);
+        createCategory(category, ownerId(context));
         patch.category = category;
       }
     }
 
-    const updated = updateBookmark(targets[0].id, patch);
+    const updated = updateBookmark(targets[0].id, ownerId(context), patch);
     if (!updated) {
       return { type: "message", message: "修改书签失败，可能书签已经不存在。" };
     }
@@ -517,7 +561,7 @@ export async function executeAssistantToolPlan(plan: AssistantToolPlan, message:
       return { type: "message", message: `请明确回复“确认删除 ${targets[0].title}”，我再删除这条书签。` };
     }
 
-    const deleted = deleteBookmark(targets[0].id);
+    const deleted = deleteBookmark(targets[0].id, ownerId(context));
     return {
       type: "tool_result",
       message: deleted ? `已删除书签「${targets[0].title}」。` : "删除失败，书签可能已经不存在。",

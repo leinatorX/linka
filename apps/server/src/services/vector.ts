@@ -1,7 +1,7 @@
 export function generateEmbedding(text: string): number[] {
   const DIMENSIONS = 64;
   const vector = new Array(DIMENSIONS).fill(0);
-  
+
   if (!text) {
     return vector;
   }
@@ -17,7 +17,7 @@ export function generateEmbedding(text: string): number[] {
   for (let i = 0; i < DIMENSIONS; i++) {
     sumSquares += vector[i] * vector[i];
   }
-  
+
   if (sumSquares > 0) {
     const magnitude = Math.sqrt(sumSquares);
     for (let i = 0; i < DIMENSIONS; i++) {
@@ -42,13 +42,9 @@ export function cosineSimilarity(vecA: number[], vecB: number[]): number {
   return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
 }
 
-export function calculateHybridScore(
-  vectorScore: number, 
-  keywordScore: number, 
-  vectorWeight: number = 0.7
-): number {
+export function calculateHybridScore(vectorScore: number, keywordScore: number, vectorWeight: number = 0.25): number {
   const keywordWeight = 1.0 - vectorWeight;
-  return (vectorScore * vectorWeight) + (keywordScore * keywordWeight);
+  return vectorScore * vectorWeight + keywordScore * keywordWeight;
 }
 
 export function calculateKeywordScore(text: string, query: string): number {
@@ -57,10 +53,10 @@ export function calculateKeywordScore(text: string, query: string): number {
   const q = query.toLowerCase();
   if (t === q) return 1.0;
   if (t.includes(q)) return 0.8;
-  
+
   const words = q.split(/\s+/).filter(Boolean);
   if (words.length === 0) return 0;
-  
+
   let matchCount = 0;
   for (const word of words) {
     if (t.includes(word)) matchCount++;

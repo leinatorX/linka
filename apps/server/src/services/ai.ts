@@ -856,6 +856,7 @@ export async function* streamAssistantReply(options: {
   webContext?: string;
   tools?: unknown[];
   activeCategory?: string;
+  userId?: string;
 }) {
   const prompt = buildAssistantUserPrompt({
     message: options.message,
@@ -915,6 +916,7 @@ export async function* streamAssistantReply(options: {
       if (toolCall.tool === "none") continue;
 
       const result = await executeAssistantToolPlan(toolCall, options.message, {
+        userId: options.userId ?? "",
         activeCategory: options.activeCategory,
         history: options.history
       });

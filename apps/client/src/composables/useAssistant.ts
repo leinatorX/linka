@@ -28,9 +28,9 @@ interface UseAssistantOptions {
   getActiveCategory?: () => string;
 }
 
-const maxAttachmentCount = 6;
-const maxAttachmentSize = 20 * 1024 * 1024;
-const maxAttachmentTotalSize = 60 * 1024 * 1024;
+const maxAttachmentCount = 4;
+const maxAttachmentSize = 8 * 1024 * 1024;
+const maxAttachmentTotalSize = 24 * 1024 * 1024;
 
 function getAttachmentKind(mimeType: string): AssistantAttachmentKind {
   if (mimeType.startsWith("image/")) {
@@ -79,7 +79,9 @@ export function useAssistant(options: UseAssistantOptions) {
   const isAssistantLoading = ref(false);
   let currentAbortController: AbortController | null = null;
 
-  const activeConversation = computed(() => assistantConversations.value.find((conversation) => conversation.id === activeConversationId.value));
+  const activeConversation = computed(() =>
+    assistantConversations.value.find((conversation) => conversation.id === activeConversationId.value)
+  );
   const filteredAssistantConversations = computed(() => {
     const keyword = historySearchInput.value.trim().toLowerCase();
     if (!keyword) {
@@ -175,10 +177,12 @@ export function useAssistant(options: UseAssistantOptions) {
 
     if (activeConversationId.value && ids.includes(activeConversationId.value)) {
       activeConversationId.value = null;
-      assistantMessages.value = [{
-        role: "assistant",
-        text: "历史记录已删除，可以开始新的对话。"
-      }];
+      assistantMessages.value = [
+        {
+          role: "assistant",
+          text: "历史记录已删除，可以开始新的对话。"
+        }
+      ];
     }
   }
 
@@ -202,17 +206,21 @@ export function useAssistant(options: UseAssistantOptions) {
   async function removeAssistantConversation(conversationId: string) {
     try {
       await deleteAssistantConversation(conversationId);
-      assistantConversations.value = assistantConversations.value.filter((conversation) => conversation.id !== conversationId);
+      assistantConversations.value = assistantConversations.value.filter(
+        (conversation) => conversation.id !== conversationId
+      );
       const nextSelectedConversationIds = new Set(selectedConversationIds.value);
       nextSelectedConversationIds.delete(conversationId);
       selectedConversationIds.value = nextSelectedConversationIds;
 
       if (activeConversationId.value === conversationId) {
         activeConversationId.value = null;
-        assistantMessages.value = [{
-          role: "assistant",
-          text: "历史记录已删除，可以开始新的对话。"
-        }];
+        assistantMessages.value = [
+          {
+            role: "assistant",
+            text: "历史记录已删除，可以开始新的对话。"
+          }
+        ];
       }
     } catch (error) {
       addAssistantNotice(error instanceof Error ? error.message : "历史记录删除失败。");
@@ -243,14 +251,16 @@ export function useAssistant(options: UseAssistantOptions) {
 
     let attachments: AssistantAttachment[];
     try {
-      attachments = await Promise.all(acceptedFiles.map(async (file) => ({
-        id: createClientId(),
-        name: file.name || "未命名附件",
-        mimeType: file.type || "application/octet-stream",
-        size: file.size,
-        dataUrl: await readFileAsDataUrl(file),
-        kind: getAttachmentKind(file.type || "")
-      })));
+      attachments = await Promise.all(
+        acceptedFiles.map(async (file) => ({
+          id: createClientId(),
+          name: file.name || "未命名附件",
+          mimeType: file.type || "application/octet-stream",
+          size: file.size,
+          dataUrl: await readFileAsDataUrl(file),
+          kind: getAttachmentKind(file.type || "")
+        }))
+      );
     } catch {
       addAssistantNotice("附件读取失败，请重新选择文件。");
       return;
@@ -288,59 +298,63 @@ export function useAssistant(options: UseAssistantOptions) {
     try {
       currentAbortController = new AbortController();
       const assistantMessage = assistantMessages.value[0];
-      await streamAssistantMessage({
-        conversationId: activeConversationId.value ?? undefined,
-        message: message || "请分析这些附件。",
-        activeCategory: options.getActiveCategory?.(),
-        attachments,
-        model: assistantModel.value || undefined,
-        effort: assistantEffort.value
-      }, {
-        onMeta(data) {
-          activeConversationId.value = data.conversation.id;
-          assistantConversations.value = [
-            data.conversation,
-            ...assistantConversations.value.filter((conversation) => conversation.id !== data.conversation.id)
-          ];
+      await streamAssistantMessage(
+        {
+          conversationId: activeConversationId.value ?? undefined,
+          message: message || "请分析这些附件。",
+          activeCategory: options.getActiveCategory?.(),
+          attachments,
+          model: assistantModel.value || undefined,
+          effort: assistantEffort.value
         },
-        onStatus(data) {
-          assistantMessage.statusText = data.text;
-        },
-        onReasoning(data) {
-          assistantMessage.reasoningCollapsed = false;
-          assistantMessage.reasoning = `${assistantMessage.reasoning ?? ""}${data.text}`;
-        },
-        onDelta(data) {
-          assistantMessage.statusText = undefined;
-          assistantMessage.text += data.text;
-        },
-        onDone(response) {
-          assistantMessage.streaming = false;
-          assistantMessage.statusText = undefined;
-          assistantMessage.reasoningCollapsed = Boolean(assistantMessage.reasoning);
-          assistantMessage.text = response.message || assistantMessage.text;
-          assistantMessage.results = response.results ?? (response.bookmark ? [response.bookmark] : undefined);
-          assistantMessage.confirmationRequest = response.action;
-          if (response.conversation) {
+        {
+          onMeta(data) {
+            activeConversationId.value = data.conversation.id;
             assistantConversations.value = [
-              response.conversation,
-              ...assistantConversations.value.filter((conversation) => conversation.id !== response.conversation?.id)
+              data.conversation,
+              ...assistantConversations.value.filter((conversation) => conversation.id !== data.conversation.id)
             ];
-          }
-          if (response.type === "bookmark_saved" || response.changed) {
-            options.loadBookmarks();
-          }
-          if (response.categoriesChanged) {
-            options.loadCategories?.();
+          },
+          onStatus(data) {
+            assistantMessage.statusText = data.text;
+          },
+          onReasoning(data) {
+            assistantMessage.reasoningCollapsed = false;
+            assistantMessage.reasoning = `${assistantMessage.reasoning ?? ""}${data.text}`;
+          },
+          onDelta(data) {
+            assistantMessage.statusText = undefined;
+            assistantMessage.text += data.text;
+          },
+          onDone(response) {
+            assistantMessage.streaming = false;
+            assistantMessage.statusText = undefined;
+            assistantMessage.reasoningCollapsed = Boolean(assistantMessage.reasoning);
+            assistantMessage.text = response.message || assistantMessage.text;
+            assistantMessage.results = response.results ?? (response.bookmark ? [response.bookmark] : undefined);
+            assistantMessage.confirmationRequest = response.action;
+            if (response.conversation) {
+              assistantConversations.value = [
+                response.conversation,
+                ...assistantConversations.value.filter((conversation) => conversation.id !== response.conversation?.id)
+              ];
+            }
+            if (response.type === "bookmark_saved" || response.changed) {
+              options.loadBookmarks();
+            }
+            if (response.categoriesChanged) {
+              options.loadCategories?.();
+            }
+          },
+          onError(messageText) {
+            assistantMessage.streaming = false;
+            assistantMessage.statusText = undefined;
+            assistantMessage.reasoningCollapsed = Boolean(assistantMessage.reasoning);
+            assistantMessage.text = messageText;
           }
         },
-        onError(messageText) {
-          assistantMessage.streaming = false;
-          assistantMessage.statusText = undefined;
-          assistantMessage.reasoningCollapsed = Boolean(assistantMessage.reasoning);
-          assistantMessage.text = messageText;
-        }
-      }, { signal: currentAbortController.signal });
+        { signal: currentAbortController.signal }
+      );
       isAssistantLoading.value = false;
       void loadAssistantConversations();
     } catch (error: any) {

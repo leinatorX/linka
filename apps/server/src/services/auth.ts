@@ -154,8 +154,9 @@ export function initializeAuth() {
   const existing = selectUser.get() as UserRecord | undefined;
   if (existing) {
     const marked = ensureDefaultPasswordFlag(existing);
-    // 标记已落库，返回值需同步反映最新状态，避免调用方读到过期数据。
-    return toPublicUser(marked ? { ...existing, must_change_password: 1 } : existing);
+    const user = toPublicUser(marked ? { ...existing, must_change_password: 1 } : existing);
+    claimLegacyOwner(user.id);
+    return user;
   }
 
   const now = new Date().toISOString();
@@ -172,7 +173,20 @@ export function initializeAuth() {
     updated_at: now
   };
   insertUser.run(record);
+  claimLegacyOwner(record.id);
   return toPublicUser(record);
+}
+
+export function getPrimaryUserId() {
+  const user = selectUser.get() as UserRecord | undefined;
+  return user?.id ?? "";
+}
+
+/** 把升级前没有归属的数据挂到首个账号，只执行一次空归属回填。 */
+function claimLegacyOwner(userId: string) {
+  for (const table of ["bookmarks", "categories", "assistant_conversations", "agent_rules"]) {
+    db.prepare(`UPDATE ${table} SET user_id = ? WHERE user_id = ''`).run(userId);
+  }
 }
 
 /**

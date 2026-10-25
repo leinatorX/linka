@@ -3,16 +3,22 @@ import { db, toAssistantConversation, toAssistantMessage } from "../db.js";
 import type { AssistantConversationRecord, AssistantMessageRecord } from "../db.js";
 import type { AssistantAttachment } from "./ai.js";
 
-const selectConversations = db.prepare("SELECT * FROM assistant_conversations ORDER BY updated_at DESC");
-const selectConversationById = db.prepare("SELECT * FROM assistant_conversations WHERE id = ?");
-const selectMessagesByConversationId = db.prepare("SELECT * FROM assistant_messages WHERE conversation_id = ? ORDER BY created_at ASC");
+const selectConversations = db.prepare(
+  "SELECT * FROM assistant_conversations WHERE user_id = ? ORDER BY updated_at DESC"
+);
+const selectConversationById = db.prepare("SELECT * FROM assistant_conversations WHERE id = ? AND user_id = ?");
+const selectMessagesByConversationId = db.prepare(
+  "SELECT * FROM assistant_messages WHERE conversation_id = ? ORDER BY created_at ASC"
+);
 const insertConversation = db.prepare(`
-  INSERT INTO assistant_conversations (id, title, created_at, updated_at)
-  VALUES (?, ?, ?, ?)
+  INSERT INTO assistant_conversations (id, user_id, title, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?)
 `);
-const updateConversation = db.prepare("UPDATE assistant_conversations SET title = ?, updated_at = ? WHERE id = ?");
-const touchConversation = db.prepare("UPDATE assistant_conversations SET updated_at = ? WHERE id = ?");
-const deleteConversationRecord = db.prepare("DELETE FROM assistant_conversations WHERE id = ?");
+const updateConversation = db.prepare(
+  "UPDATE assistant_conversations SET title = ?, updated_at = ? WHERE id = ? AND user_id = ?"
+);
+const touchConversation = db.prepare("UPDATE assistant_conversations SET updated_at = ? WHERE id = ? AND user_id = ?");
+const deleteConversationRecord = db.prepare("DELETE FROM assistant_conversations WHERE id = ? AND user_id = ?");
 const deleteMessagesByConversationId = db.prepare("DELETE FROM assistant_messages WHERE conversation_id = ?");
 const insertMessage = db.prepare(`
   INSERT INTO assistant_messages (id, conversation_id, role, content, created_at)
@@ -74,19 +80,19 @@ function toAssistantUiMessage(record: AssistantMessageRecord) {
   };
 }
 
-export function listAssistantConversations() {
-  return (selectConversations.all() as AssistantConversationRecord[]).map(toAssistantConversation);
+export function listAssistantConversations(userId: string) {
+  return (selectConversations.all(userId) as AssistantConversationRecord[]).map(toAssistantConversation);
 }
 
-export function createAssistantConversation(title = "新对话") {
+export function createAssistantConversation(userId: string, title = "新对话") {
   const now = new Date().toISOString();
   const id = randomUUID();
-  insertConversation.run(id, title, now, now);
-  return toAssistantConversation(selectConversationById.get(id) as AssistantConversationRecord);
+  insertConversation.run(id, userId, title, now, now);
+  return toAssistantConversation(selectConversationById.get(id, userId) as AssistantConversationRecord);
 }
 
-export function getAssistantConversation(id: string) {
-  const conversation = selectConversationById.get(id) as AssistantConversationRecord | undefined;
+export function getAssistantConversation(id: string, userId: string) {
+  const conversation = selectConversationById.get(id, userId) as AssistantConversationRecord | undefined;
   if (!conversation) {
     return null;
   }
@@ -97,24 +103,29 @@ export function getAssistantConversation(id: string) {
   };
 }
 
-export function ensureAssistantConversation(conversationId: string | undefined, firstMessage: string) {
+export function ensureAssistantConversation(userId: string, conversationId: string | undefined, firstMessage: string) {
   if (conversationId) {
-    const existing = selectConversationById.get(conversationId) as AssistantConversationRecord | undefined;
+    const existing = selectConversationById.get(conversationId, userId) as AssistantConversationRecord | undefined;
     if (existing) {
       return toAssistantConversation(existing);
     }
   }
 
-  return createAssistantConversation(createTitle(firstMessage));
+  return createAssistantConversation(userId, createTitle(firstMessage));
 }
 
-export function updateAssistantConversationAutoTitle(conversationId: string, firstMessage: string, title: string) {
+export function updateAssistantConversationAutoTitle(
+  userId: string,
+  conversationId: string,
+  firstMessage: string,
+  title: string
+) {
   const normalizedTitle = title.replace(/\s+/g, " ").trim();
   if (!normalizedTitle) {
     return null;
   }
 
-  const conversation = selectConversationById.get(conversationId) as AssistantConversationRecord | undefined;
+  const conversation = selectConversationById.get(conversationId, userId) as AssistantConversationRecord | undefined;
   if (!conversation) {
     return null;
   }
@@ -129,43 +140,50 @@ export function updateAssistantConversationAutoTitle(conversationId: string, fir
   }
 
   const now = new Date().toISOString();
-  updateConversation.run(normalizedTitle, now, conversationId);
-  return toAssistantConversation(selectConversationById.get(conversationId) as AssistantConversationRecord);
+  updateConversation.run(normalizedTitle, now, conversationId, userId);
+  return toAssistantConversation(selectConversationById.get(conversationId, userId) as AssistantConversationRecord);
 }
 
-export function updateAssistantConversationTitle(conversationId: string, title: string) {
+export function updateAssistantConversationTitle(userId: string, conversationId: string, title: string) {
   const normalizedTitle = title.replace(/\s+/g, " ").trim();
   if (!normalizedTitle) {
     return null;
   }
 
-  const conversation = selectConversationById.get(conversationId) as AssistantConversationRecord | undefined;
+  const conversation = selectConversationById.get(conversationId, userId) as AssistantConversationRecord | undefined;
   if (!conversation) {
     return null;
   }
 
   const now = new Date().toISOString();
-  updateConversation.run(normalizedTitle, now, conversationId);
-  return toAssistantConversation(selectConversationById.get(conversationId) as AssistantConversationRecord);
+  updateConversation.run(normalizedTitle, now, conversationId, userId);
+  return toAssistantConversation(selectConversationById.get(conversationId, userId) as AssistantConversationRecord);
 }
 
-export function addAssistantMessage(conversationId: string, role: "user" | "assistant", content: string, attachments: AssistantAttachment[] = []) {
+export function addAssistantMessage(
+  userId: string,
+  conversationId: string,
+  role: "user" | "assistant",
+  content: string,
+  attachments: AssistantAttachment[] = []
+) {
   const now = new Date().toISOString();
   const id = randomUUID();
   insertMessage.run(id, conversationId, role, encodeMessageContent(content, attachments), now);
-  touchConversation.run(now, conversationId);
+  touchConversation.run(now, conversationId, userId);
 
   if (role === "user") {
-    const conversation = selectConversationById.get(conversationId) as AssistantConversationRecord | undefined;
+    const conversation = selectConversationById.get(conversationId, userId) as AssistantConversationRecord | undefined;
     if (conversation?.title === "新对话") {
-      updateConversation.run(createTitle(content), now, conversationId);
+      updateConversation.run(createTitle(content), now, conversationId, userId);
     }
   }
 
   return toAssistantUiMessage(selectMessagesByConversationId.all(conversationId).at(-1) as AssistantMessageRecord);
 }
 
-export function buildConversationContext(conversationId: string, limit = 12) {
+export function buildConversationContext(userId: string, conversationId: string, limit = 12) {
+  if (!selectConversationById.get(conversationId, userId)) return [];
   const messages = (selectMessagesByConversationId.all(conversationId) as AssistantMessageRecord[]).slice(-limit);
   return messages.map((message) => ({
     role: message.role,
@@ -173,12 +191,13 @@ export function buildConversationContext(conversationId: string, limit = 12) {
   }));
 }
 
-export function deleteAssistantConversations(ids: string[]) {
+export function deleteAssistantConversations(userId: string, ids: string[]) {
   const uniqueIds = [...new Set(ids.filter(Boolean))];
   const transaction = db.transaction((conversationIds: string[]) => {
     for (const id of conversationIds) {
-      deleteMessagesByConversationId.run(id);
-      deleteConversationRecord.run(id);
+      if (deleteConversationRecord.run(id, userId).changes > 0) {
+        deleteMessagesByConversationId.run(id);
+      }
     }
   });
 

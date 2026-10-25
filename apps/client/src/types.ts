@@ -140,7 +140,10 @@ export interface VaultItemSummary {
 }
 
 export interface VaultItemDetail extends VaultItemSummary {
-  payload: VaultPayload;
+  payload?: VaultPayload;
+  encryptedPayload?: string;
+  iv?: string;
+  authTag?: string;
 }
 
 export type SearchEngine = "tavily" | "brave" | "searxng";

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import crypto from "node:crypto";
-import { setupVaultMasterPassword, getVaultStatus } from "../services/vault.js";
+import { setupVault, getVaultStatus, unlockVault } from "../services/vault.js";
 import {
   deriveVaultKey,
   createVaultVerifier,
@@ -78,32 +78,35 @@ describe("vault crypto & service", () => {
 
   describe("Vault Service operations", () => {
     it("should setup vault master password", () => {
-      let saltValue = "";
       const mockGetSettings = { get: vi.fn(() => undefined as { value: string } | undefined) };
       const mockInsertSettings = {
-        run: vi.fn((k, v, t) => {
-          if (k === "vault_salt") saltValue = v;
-        })
+        run: vi.fn()
       };
 
       (db.prepare as any).mockImplementation((query: string) => {
-        if (query.includes("SELECT value FROM vault_settings")) return mockGetSettings;
+        if (query.includes("SELECT value FROM vault_settings WHERE key = ?")) return mockGetSettings;
         if (query.includes("INSERT OR REPLACE INTO vault_settings")) return mockInsertSettings;
         return { get: vi.fn(), run: vi.fn() };
       });
 
-      const { vaultToken } = setupVaultMasterPassword("secure_master_pwd");
+      const { vaultToken } = setupVault({
+        salt: "ab".repeat(16),
+        verifier: "verifier",
+        wrappedDataKey: { encryptedPayload: "cipher", iv: "iv", authTag: "tag" }
+      });
       expect(vaultToken).toBeDefined();
-      expect(mockInsertSettings.run).toHaveBeenCalledTimes(2);
-
-      // 首次调用时 salt 尚未 mock 到位，这里只确认不会抛错。
-      getVaultStatus(vaultToken);
-      // Wait, we mocked db but getVaultStatus will also query db for salt.
-      // So let's mock it to return the salt we saved.
-      mockGetSettings.get.mockReturnValueOnce({ value: saltValue });
+      expect(mockInsertSettings.run).toHaveBeenCalledTimes(3);
+      const values: Record<string, string> = {
+        vault_salt: "ab".repeat(16),
+        vault_verifier: "verifier",
+        vault_wrapped_key: JSON.stringify({ encryptedPayload: "cipher", iv: "iv", authTag: "tag" })
+      };
+      mockGetSettings.get.mockImplementation(((key: string) => ({ value: values[key] })) as () => { value: string });
       const status2 = getVaultStatus(vaultToken);
       expect(status2.isInitialized).toBe(true);
       expect(status2.isUnlocked).toBe(true);
+      expect(status2.wrappedDataKey?.encryptedPayload).toBe("cipher");
+      expect(unlockVault().vaultToken).toBeDefined();
     });
   });
 });

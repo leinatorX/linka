@@ -1,4 +1,19 @@
-import type { AgentRule, AgentRulePayload, AiProviderConfig, AiSettings, AiSettingsPayload, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantResponse, AuthUser, Bookmark, Category, VaultItemDetail, VaultItemSummary } from "./types";
+import type {
+  AgentRule,
+  AgentRulePayload,
+  AiProviderConfig,
+  AiSettings,
+  AiSettingsPayload,
+  AssistantAttachment,
+  AssistantConversation,
+  AssistantMessage,
+  AssistantResponse,
+  AuthUser,
+  Bookmark,
+  Category,
+  VaultItemDetail,
+  VaultItemSummary
+} from "./types";
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const headers = new Headers(options?.headers);
@@ -27,7 +42,11 @@ export function getAuthStatus(): Promise<{ authenticated: boolean; user: AuthUse
   return request("/api/auth/me");
 }
 
-export function loginUser(payload: { username: string; password: string; rememberSession: boolean }): Promise<{ user: AuthUser }> {
+export function loginUser(payload: {
+  username: string;
+  password: string;
+  rememberSession: boolean;
+}): Promise<{ user: AuthUser }> {
   return request("/api/auth/login", {
     method: "POST",
     body: JSON.stringify(payload)
@@ -40,7 +59,11 @@ export function logoutUser(): Promise<{ status: string }> {
   });
 }
 
-export function updateAuthProfile(payload: { username: string; currentPassword: string; newPassword?: string }): Promise<{ user: AuthUser }> {
+export function updateAuthProfile(payload: {
+  username: string;
+  currentPassword: string;
+  newPassword?: string;
+}): Promise<{ user: AuthUser }> {
   return request("/api/auth/profile", {
     method: "PUT",
     body: JSON.stringify(payload)
@@ -54,14 +77,26 @@ export function updateAuthAvatar(avatarUrl: string): Promise<{ user: AuthUser }>
   });
 }
 
-export function createBookmark(payload: { url: string; title?: string; category?: string; faviconUrl?: string; showOnHome?: boolean; source?: string }): Promise<{ status: string; bookmark: Bookmark }> {
+export function createBookmark(payload: {
+  url: string;
+  title?: string;
+  category?: string;
+  faviconUrl?: string;
+  showOnHome?: boolean;
+  source?: string;
+}): Promise<{ status: string; bookmark: Bookmark }> {
   return request("/api/bookmarks", {
     method: "POST",
     body: JSON.stringify(payload)
   });
 }
 
-export function updateBookmark(id: string, payload: Partial<Pick<Bookmark, "pinned" | "showOnHome" | "archived" | "title" | "summary" | "category" | "url" | "faviconUrl">>): Promise<{ bookmark: Bookmark }> {
+export function updateBookmark(
+  id: string,
+  payload: Partial<
+    Pick<Bookmark, "pinned" | "showOnHome" | "archived" | "title" | "summary" | "category" | "url" | "faviconUrl">
+  >
+): Promise<{ bookmark: Bookmark }> {
   return request(`/api/bookmarks/${id}`, {
     method: "PATCH",
     body: JSON.stringify(payload)
@@ -105,7 +140,11 @@ export function reorderCategories(orderedIds: string[]): Promise<{ categories: C
   });
 }
 
-export function sendAssistantMessage(message: string, activeCategory?: string, attachments?: AssistantAttachment[]): Promise<AssistantResponse> {
+export function sendAssistantMessage(
+  message: string,
+  activeCategory?: string,
+  attachments?: AssistantAttachment[]
+): Promise<AssistantResponse> {
   return request("/api/assistant/chat", {
     method: "POST",
     body: JSON.stringify({ message, activeCategory, attachments })
@@ -123,11 +162,16 @@ export function createAssistantConversation(title?: string): Promise<{ conversat
   });
 }
 
-export function getAssistantConversation(id: string): Promise<{ conversation: AssistantConversation; messages: AssistantMessage[] }> {
+export function getAssistantConversation(
+  id: string
+): Promise<{ conversation: AssistantConversation; messages: AssistantMessage[] }> {
   return request(`/api/assistant/conversations/${id}`);
 }
 
-export function updateAssistantConversationTitle(id: string, title: string): Promise<{ conversation: AssistantConversation }> {
+export function updateAssistantConversationTitle(
+  id: string,
+  title: string
+): Promise<{ conversation: AssistantConversation }> {
   return request(`/api/assistant/conversations/${id}`, {
     method: "PATCH",
     body: JSON.stringify({ title })
@@ -148,7 +192,14 @@ export function deleteAssistantConversations(ids: string[]): Promise<{ deleted: 
 }
 
 export async function streamAssistantMessage(
-  payload: { conversationId?: string; message: string; activeCategory?: string; attachments?: AssistantAttachment[]; model?: string; effort?: string },
+  payload: {
+    conversationId?: string;
+    message: string;
+    activeCategory?: string;
+    attachments?: AssistantAttachment[];
+    model?: string;
+    effort?: string;
+  },
   handlers: {
     onMeta?: (data: { conversation: AssistantConversation }) => void;
     onStatus?: (data: { text: string }) => void;
@@ -178,8 +229,16 @@ export async function streamAssistantMessage(
   let buffer = "";
 
   function consumeEvent(rawEvent: string) {
-    const eventName = rawEvent.split("\n").find((line) => line.startsWith("event:"))?.slice(6).trim();
-    const dataText = rawEvent.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n");
+    const eventName = rawEvent
+      .split("\n")
+      .find((line) => line.startsWith("event:"))
+      ?.slice(6)
+      .trim();
+    const dataText = rawEvent
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .join("\n");
 
     if (!eventName || !dataText) {
       return;
@@ -202,7 +261,7 @@ export async function streamAssistantMessage(
       handlers.onError?.(data.message ?? "助手暂时不可用");
       return true;
     }
-    
+
     return false;
   }
 
@@ -293,7 +352,9 @@ export function saveSearchSettings(payload: any): Promise<{ settings: any }> {
   });
 }
 
-export function reorderAiProviders(orderedIds: string[]): Promise<{ settings: { aiLanguage: string; activeProviderId: string; providers: AiProviderConfig[] } }> {
+export function reorderAiProviders(
+  orderedIds: string[]
+): Promise<{ settings: { aiLanguage: string; activeProviderId: string; providers: AiProviderConfig[] } }> {
   return request("/api/settings/ai/reorder", {
     method: "POST",
     body: JSON.stringify({ orderedIds })
@@ -327,7 +388,11 @@ export async function streamGenericChatMessage(
   let buffer = "";
 
   function consumeEvent(rawEvent: string) {
-    const eventName = rawEvent.split("\n").find((line) => line.startsWith("event:"))?.slice(6).trim();
+    const eventName = rawEvent
+      .split("\n")
+      .find((line) => line.startsWith("event:"))
+      ?.slice(6)
+      .trim();
     const dataLine = rawEvent.split("\n").find((line) => line.startsWith("data:"));
     if (!dataLine) return;
 
@@ -372,17 +437,46 @@ export function getVaultStatus(vaultToken?: string): Promise<{ isInitialized: bo
   });
 }
 
-export function setupVault(masterPassword: string): Promise<{ vaultToken: string }> {
-  return request("/api/vault/setup", {
-    method: "POST",
-    body: JSON.stringify({ masterPassword })
+export interface VaultSetupMaterial {
+  salt: string;
+  verifier: string;
+  wrappedDataKey: { encryptedPayload: string; iv: string; authTag: string };
+}
+
+export interface VaultStatus {
+  isInitialized: boolean;
+  isUnlocked: boolean;
+  salt?: string;
+  verifier?: string;
+  wrappedDataKey?: VaultSetupMaterial["wrappedDataKey"];
+}
+
+export function getVaultMaterial(vaultToken?: string): Promise<VaultStatus> {
+  return request("/api/vault/status", {
+    headers: vaultToken ? { "x-vault-token": vaultToken } : {}
   });
 }
 
-export function unlockVault(masterPassword: string): Promise<{ vaultToken: string }> {
+export function setupVault(material: VaultSetupMaterial): Promise<{ vaultToken: string }> {
+  return request("/api/vault/setup", {
+    method: "POST",
+    body: JSON.stringify(material)
+  });
+}
+
+export function unlockVault(): Promise<{ vaultToken: string }> {
   return request("/api/vault/unlock", {
     method: "POST",
-    body: JSON.stringify({ masterPassword })
+    body: JSON.stringify({})
+  });
+}
+
+export function migrateVault(
+  material: Pick<VaultSetupMaterial, "verifier" | "wrappedDataKey">
+): Promise<{ success: boolean }> {
+  return request("/api/vault/migrate", {
+    method: "POST",
+    body: JSON.stringify(material)
   });
 }
 
@@ -400,7 +494,11 @@ export function resetVault(password: string): Promise<{ success: boolean }> {
   });
 }
 
-export function listVaultItems(vaultToken: string, search?: string, category?: string): Promise<{ items: VaultItemSummary[] }> {
+export function listVaultItems(
+  vaultToken: string,
+  search?: string,
+  category?: string
+): Promise<{ items: VaultItemSummary[] }> {
   const params = new URLSearchParams();
   if (search) params.set("search", search);
   if (category) params.set("category", category);

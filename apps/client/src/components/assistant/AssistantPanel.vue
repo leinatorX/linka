@@ -34,7 +34,9 @@ export interface SlashCommandItem {
 import type { AssistantUiMessage } from "../../composables/useAssistant";
 import type { AiModelConfig, AssistantAttachment, AssistantConversation, Bookmark, Category } from "../../types";
 import { listBookmarks, listCategories } from "../../api";
-import { renderAssistantMarkdown } from "../../utils/markdown";
+
+import AssistantHistory from "./AssistantHistory.vue";
+import AssistantMessages from "./AssistantMessages.vue";
 
 const props = defineProps<{
   isSettingsPage: boolean;
@@ -94,60 +96,11 @@ function getEffortLabel(effort: string) {
 
 // 流式场景下，文本会逐字追加，computed 会重新解析带最新片段的 markdown。
 // 用户消息保持纯文本——前端永远不应该把用户输入当 markdown 渲染。
-const renderedMessages = computed(() =>
-  props.assistantMessages.map((message) => ({
-    ...message,
-    html: message.role === "assistant" ? renderAssistantMarkdown(message.text) : ""
-  }))
-);
-
 const selectedModelSupportsVision = computed(() => {
   if (!assistantModel.value) return false;
   const model = props.availableModels.find((m) => m.name === assistantModel.value);
   return model ? model.supportsVision : false;
 });
-
-interface RichTextSegment {
-  type: "text" | "command" | "bookmark" | "category";
-  text?: string;
-  name?: string;
-  id?: string;
-}
-
-function parseRichTextSegments(text: string) {
-  const segments: RichTextSegment[] = [];
-  let rest = text;
-  const regex = /(\/[\w\u4e00-\u9fa5-]+ )|(@\[.*?\]\(.*?\))|(\$\[.*?\]\(.*?\))/;
-  while (true) {
-    const match = rest.match(regex);
-    if (!match) {
-      if (rest) segments.push({ type: "text", text: rest });
-      break;
-    }
-    if (match.index! > 0) {
-      segments.push({ type: "text", text: rest.substring(0, match.index) });
-    }
-    if (match[1]) {
-      if (isKnownSlashCommand(match[1])) {
-        segments.push({ type: "command", name: match[1] });
-      } else {
-        segments.push({ type: "text", text: match[1] });
-      }
-    } else if (match[2]) {
-      const mentionMatch = match[2].match(/^@\[(.*?)\]\((.*?)\)/);
-      if (mentionMatch) {
-        segments.push({ type: "bookmark", name: mentionMatch[1], id: mentionMatch[2] });
-      }
-    } else if (match[3]) {
-      const catMatch = match[3].match(/^\$\[(.*?)\]\((.*?)\)/);
-      if (catMatch) {
-        segments.push({ type: "category", name: catMatch[1], id: catMatch[2] });
-      }
-    }
-    rest = rest.substring(match.index! + match[0].length);
-  }
-  return segments;
-}
 
 const editorRef = ref<HTMLElement | null>(null);
 const showCommandMenu = ref(false);
@@ -163,51 +116,6 @@ function normalizeSlashCommandName(value: string) {
 function getMatchedSlashCommands(query: string) {
   const normalizedQuery = normalizeSlashCommandName(query);
   return slashCommands.value.filter((cmd) => normalizeSlashCommandName(cmd.name).startsWith(normalizedQuery));
-}
-
-function isKnownSlashCommand(value: string) {
-  const normalizedValue = normalizeSlashCommandName(value);
-  return slashCommands.value.some((cmd) => normalizeSlashCommandName(cmd.name) === normalizedValue);
-}
-
-function openHistoryConversation(conversationId: string) {
-  if (assistantHistoryManage.value || editingConversationId.value) {
-    return;
-  }
-
-  emit("openAssistantConversation", conversationId);
-}
-
-function startEditingConversation(conversation: AssistantConversation) {
-  editingConversationId.value = conversation.id;
-  editingConversationTitle.value = conversation.title;
-}
-
-function cancelEditingConversation() {
-  editingConversationId.value = null;
-  editingConversationTitle.value = "";
-}
-
-function saveEditingConversation() {
-  if (!editingConversationId.value) {
-    return;
-  }
-
-  const title = editingConversationTitle.value.replace(/\s+/g, " ").trim();
-  if (!title) {
-    return;
-  }
-
-  emit("renameAssistantConversation", editingConversationId.value, title);
-  cancelEditingConversation();
-}
-
-function removeHistoryConversation(conversation: AssistantConversation) {
-  if (!window.confirm(`删除历史记录“${conversation.title}”？`)) {
-    return;
-  }
-
-  emit("removeAssistantConversation", conversation.id);
 }
 
 function confirmAction(action: string, index: number) {
@@ -835,205 +743,31 @@ const previewImageUrl = ref<string | null>(null);
         </button>
       </div>
 
-      <div v-if="assistantHistoryOpen" class="assistant-history-page">
-        <div class="history-search">
-          <Search :size="16" />
-          <input v-model="historySearchInput" :placeholder="t('assistant.searchHistory')" />
-        </div>
-        <div class="history-actions">
-          <span>{{ t("assistant.history") }}</span>
-          <button class="mini-button" @click="assistantHistoryManage = !assistantHistoryManage">
-            {{ assistantHistoryManage ? t("assistant.done") : t("assistant.manage") }}
-          </button>
-        </div>
-        <div class="history-list">
-          <div
-            v-for="conversation in filteredConversations"
-            :key="conversation.id"
-            class="history-item"
-            :class="{ active: activeConversationId === conversation.id }"
-            role="button"
-            tabindex="0"
-            @click="openHistoryConversation(conversation.id)"
-            @keydown.enter.prevent="openHistoryConversation(conversation.id)"
-          >
-            <input
-              v-if="assistantHistoryManage"
-              type="checkbox"
-              :checked="selectedConversationIds.has(conversation.id)"
-              @click.stop="$emit('toggleConversationSelected', conversation.id)"
-            />
-            <div class="history-item-main">
-              <form
-                v-if="editingConversationId === conversation.id"
-                class="history-title-edit"
-                @submit.prevent.stop="saveEditingConversation"
-              >
-                <input
-                  v-model="editingConversationTitle"
-                  maxlength="80"
-                  autofocus
-                  @click.stop
-                  @keydown.enter.prevent.stop="saveEditingConversation"
-                  @keydown.esc.prevent.stop="cancelEditingConversation"
-                />
-                <button type="submit" class="history-icon-btn" title="保存标题" @click.stop>
-                  <Check :size="15" />
-                </button>
-                <button type="button" class="history-icon-btn" title="取消修改" @click.stop="cancelEditingConversation">
-                  <X :size="15" />
-                </button>
-              </form>
-              <template v-else>
-                <strong>{{ conversation.title }}</strong>
-                <span>{{ new Date(conversation.updatedAt).toLocaleString() }}</span>
-              </template>
-            </div>
-            <div
-              v-if="!assistantHistoryManage && editingConversationId !== conversation.id"
-              class="history-item-actions"
-            >
-              <button
-                type="button"
-                class="history-icon-btn"
-                title="修改标题"
-                @click.stop="startEditingConversation(conversation)"
-              >
-                <Pencil :size="15" />
-              </button>
-              <button
-                type="button"
-                class="history-icon-btn danger"
-                title="删除历史记录"
-                @click.stop="removeHistoryConversation(conversation)"
-              >
-                <Trash2 :size="15" />
-              </button>
-            </div>
-          </div>
-          <div v-if="filteredConversations.length === 0" class="history-empty">
-            {{ t("assistant.emptyHistory") }}
-          </div>
-        </div>
-        <div v-if="assistantHistoryManage" class="history-manage-bar">
-          <span>{{ t("assistant.selected") }}{{ selectedConversationIds.size }}{{ t("assistant.items") }}</span>
-          <button
-            class="mini-button danger"
-            :disabled="selectedConversationIds.size === 0"
-            @click="$emit('removeSelectedConversations')"
-          >
-            {{ t("assistant.batchDelete") }}
-          </button>
-        </div>
-      </div>
-
-      <div v-else class="message-list">
-        <div v-if="assistantMessages.length === 0" class="assistant-welcome">
-          <div class="welcome-avatar">
-            <img src="/assistant-bot.png" alt="Linka AI" />
-          </div>
-          <h3>{{ t("assistant.welcome") }}</h3>
-        </div>
-        <div v-for="(message, index) in renderedMessages" :key="index" class="message" :class="message.role">
-          <div class="message-content">
-            <div v-if="message.reasoning" class="message-reasoning" :class="{ collapsed: message.reasoningCollapsed }">
-              <button class="message-reasoning-toggle" type="button" @click="$emit('toggleReasoningCollapsed', index)">
-                <span>{{ message.streaming ? t("assistant.thinking") : t("assistant.thoughtDone") }}</span>
-                <ChevronDown :size="14" />
-              </button>
-              <p v-if="!message.reasoningCollapsed">
-                {{ message.reasoning }}<span v-if="message.streaming && !message.text" class="stream-cursor"></span>
-              </p>
-            </div>
-            <!-- assistant 消息走 markdown 渲染（已经过 XSS 过滤），user 消息保持纯文本。 -->
-            <div
-              v-if="message.role === 'assistant' && message.streaming && !message.text && !message.reasoning"
-              class="assistant-waiting"
-              :class="{ 'has-status': Boolean(message.statusText) }"
-              :aria-label="t('assistant.processingAria')"
-            >
-              <div v-if="message.statusText" class="assistant-status-text">
-                <span class="status-pulse-dot"></span>
-                <span>{{ message.statusText }}</span>
-              </div>
-              <template v-else>
-                <span class="assistant-waiting-dot"></span>
-                <span class="assistant-waiting-dot"></span>
-                <span class="assistant-waiting-dot"></span>
-              </template>
-            </div>
-            <div
-              v-else-if="message.role === 'assistant' && (message.text || !message.reasoning)"
-              class="markdown-body"
-              v-html="message.html || message.text"
-            ></div>
-            <p v-else-if="message.text || !message.reasoning">
-              <template v-for="(seg, i) in parseRichTextSegments(message.text)" :key="i">
-                <span v-if="seg.type === 'command'" class="user-slash-command">
-                  <SquareTerminal :size="16" />
-                  {{ seg.name!.substring(1) }}
-                </span>
-                <span
-                  v-else-if="seg.type === 'bookmark' || seg.type === 'category'"
-                  class="user-slash-command mention-badge"
-                >
-                  <Link v-if="seg.type === 'bookmark'" :size="16" />
-                  <Tag v-else :size="16" />
-                  {{ seg.name }}
-                </span>
-                <template v-else>
-                  {{ seg.text }}
-                </template>
-              </template>
-              <span v-if="message.streaming" class="stream-cursor"></span>
-            </p>
-            <div v-if="message.attachments?.length" class="attachment-list message-attachment-list">
-              <div
-                v-for="attachment in message.attachments"
-                :key="attachment.id"
-                class="attachment-chip readonly"
-                :class="{ image: attachment.kind === 'image' }"
-              >
-                <img
-                  v-if="attachment.kind === 'image'"
-                  :src="attachment.dataUrl"
-                  :alt="attachment.name"
-                  class="previewable-image"
-                  @click="previewImageUrl = attachment.dataUrl"
-                />
-                <div v-else class="attachment-icon">
-                  <Video v-if="attachment.kind === 'video'" :size="16" />
-                  <FileText v-else :size="16" />
-                </div>
-                <div v-if="attachment.kind !== 'image'" class="attachment-meta">
-                  <strong>{{ attachment.name }}</strong>
-                  <span>{{ formatFileSize(attachment.size) }}</span>
-                </div>
-              </div>
-            </div>
-            <div v-if="message.results?.length" class="result-list">
-              <a v-for="result in message.results" :key="result.id" :href="result.url" target="_blank" rel="noreferrer">
-                {{ result.title }}
-                <span>{{ result.category }}</span>
-              </a>
-            </div>
-            <div v-if="message.confirmationRequest" class="confirmation-card">
-              <button
-                class="btn-primary"
-                :disabled="isAssistantLoading"
-                @click="confirmAction(message.confirmationRequest, index)"
-              >
-                <Check :size="16" />
-                {{ message.confirmationRequest }}
-              </button>
-              <button class="btn-secondary" :disabled="isAssistantLoading" @click="cancelAction(index)">
-                <X :size="16" />
-                {{ t("assistant.cancel") }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <AssistantHistory
+        v-if="assistantHistoryOpen"
+        v-model:history-search-input="historySearchInput"
+        v-model:assistant-history-manage="assistantHistoryManage"
+        v-model:editing-conversation-id="editingConversationId"
+        v-model:editing-conversation-title="editingConversationTitle"
+        :filtered-conversations="filteredConversations"
+        :active-conversation-id="activeConversationId"
+        :selected-conversation-ids="selectedConversationIds"
+        @toggle-conversation-selected="emit('toggleConversationSelected', $event)"
+        @open-assistant-conversation="emit('openAssistantConversation', $event)"
+        @remove-selected-conversations="emit('removeSelectedConversations')"
+        @rename-assistant-conversation="(id, title) => emit('renameAssistantConversation', id, title)"
+        @remove-assistant-conversation="emit('removeAssistantConversation', $event)"
+      />
+      <AssistantMessages
+        v-else
+        :assistant-messages="assistantMessages"
+        :slash-commands="slashCommands"
+        :is-assistant-loading="isAssistantLoading"
+        @toggle-reasoning-collapsed="emit('toggleReasoningCollapsed', $event)"
+        @confirm-action="confirmAction"
+        @cancel-action="cancelAction"
+        @preview-image="previewImageUrl = $event"
+      />
 
       <div
         v-if="!assistantHistoryOpen"

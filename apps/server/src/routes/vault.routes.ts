@@ -5,15 +5,34 @@ import {
   createVaultItem,
   deleteVaultItem,
   getVaultItemDetail,
-  getVaultKeyFromToken,
+  hasVaultSession,
   getVaultStatus,
   listVaultItems,
   lockVault,
   resetVault,
-  setupVaultMasterPassword,
+  setupVault,
   unlockVault,
+  migrateVault,
   updateVaultItem
 } from "../services/vault.js";
+
+const wrappedKeySchema = z.object({
+  encryptedPayload: z.string().min(1).max(4096),
+  iv: z.string().min(1).max(128),
+  authTag: z.string().min(1).max(128)
+});
+
+function requireVaultSession(
+  request: { headers: Record<string, unknown> },
+  reply: { code: (status: number) => { send: (body: unknown) => unknown } }
+) {
+  const vaultToken = request.headers["x-vault-token"] as string | undefined;
+  if (!hasVaultSession(vaultToken)) {
+    reply.code(401).send({ message: "保险箱已锁定，请先解锁" });
+    return false;
+  }
+  return true;
+}
 
 export async function vaultRoutes(app: FastifyInstance) {
   app.get("/api/vault/status", async (request, reply) => {
@@ -26,14 +45,16 @@ export async function vaultRoutes(app: FastifyInstance) {
     if (!requireAuth(request, reply)) return;
     const body = z
       .object({
-        masterPassword: z.string().min(6).max(200)
+        salt: z.string().regex(/^[0-9a-f]{32}$/i),
+        verifier: z.string().min(1).max(4096),
+        wrappedDataKey: wrappedKeySchema
       })
       .safeParse(request.body);
     if (!body.success) {
-      return reply.code(400).send({ message: "主密码长度至少为 6 位" });
+      return reply.code(400).send({ message: "保险箱初始化数据不合法" });
     }
     try {
-      const res = setupVaultMasterPassword(body.data.masterPassword);
+      const res = setupVault(body.data);
       return res;
     } catch (err: any) {
       return reply.code(400).send({ message: err.message || "初始化保险箱失败" });
@@ -42,19 +63,27 @@ export async function vaultRoutes(app: FastifyInstance) {
 
   app.post("/api/vault/unlock", async (request, reply) => {
     if (!requireAuth(request, reply)) return;
-    const body = z
-      .object({
-        masterPassword: z.string().min(1)
-      })
-      .safeParse(request.body);
-    if (!body.success) {
-      return reply.code(400).send({ message: "请输入主密码" });
-    }
     try {
-      const res = unlockVault(body.data.masterPassword);
+      // 主密码只在浏览器校验。这里不接收密码，避免服务端日志或内存留下口令。
+      const res = unlockVault();
       return res;
-    } catch (err: any) {
+    } catch {
       return reply.code(401).send({ message: "主密码错误，解锁失败" });
+    }
+  });
+
+  app.post("/api/vault/migrate", async (request, reply) => {
+    if (!requireAuth(request, reply)) return;
+    if (!requireVaultSession(request, reply)) return;
+    const body = z
+      .object({ verifier: z.string().min(1).max(4096), wrappedDataKey: wrappedKeySchema })
+      .safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ message: "保险箱迁移数据不合法" });
+    try {
+      migrateVault(body.data);
+      return { success: true };
+    } catch (err: any) {
+      return reply.code(400).send({ message: err.message || "迁移保险箱失败" });
     }
   });
 
@@ -78,26 +107,18 @@ export async function vaultRoutes(app: FastifyInstance) {
 
   app.get("/api/vault/items", async (request, reply) => {
     if (!requireAuth(request, reply)) return;
-    const vaultToken = request.headers["x-vault-token"] as string | undefined;
-    const vaultKey = getVaultKeyFromToken(vaultToken);
-    if (!vaultKey) {
-      return reply.code(401).send({ message: "保险箱已锁定，请先解锁" });
-    }
+    if (!requireVaultSession(request, reply)) return;
     const query = request.query as { search?: string; category?: string };
-    const items = listVaultItems(vaultKey, query.search, query.category);
+    const items = listVaultItems(query.search, query.category);
     return { items };
   });
 
   app.get("/api/vault/items/:id", async (request, reply) => {
     if (!requireAuth(request, reply)) return;
-    const vaultToken = request.headers["x-vault-token"] as string | undefined;
-    const vaultKey = getVaultKeyFromToken(vaultToken);
-    if (!vaultKey) {
-      return reply.code(401).send({ message: "保险箱已锁定，请先解锁" });
-    }
+    if (!requireVaultSession(request, reply)) return;
     const { id } = request.params as { id: string };
     try {
-      const item = getVaultItemDetail(id, vaultKey);
+      const item = getVaultItemDetail(id);
       return { item };
     } catch (err: any) {
       return reply.code(404).send({ message: err.message || "找不到该凭据" });
@@ -106,11 +127,7 @@ export async function vaultRoutes(app: FastifyInstance) {
 
   app.post("/api/vault/items", async (request, reply) => {
     if (!requireAuth(request, reply)) return;
-    const vaultToken = request.headers["x-vault-token"] as string | undefined;
-    const vaultKey = getVaultKeyFromToken(vaultToken);
-    if (!vaultKey) {
-      return reply.code(401).send({ message: "保险箱已锁定，请先解锁" });
-    }
+    if (!requireVaultSession(request, reply)) return;
     const bodySchema = z.object({
       category: z.string().optional(),
       serviceName: z.string().min(1),
@@ -118,25 +135,17 @@ export async function vaultRoutes(app: FastifyInstance) {
       credentialType: z.enum(["api_key", "secret_pair", "user_password", "custom"]),
       iconUrl: z.string().optional(),
       tags: z.array(z.string()).optional(),
-      payload: z.object({
-        apiKey: z.string().optional(),
-        secretId: z.string().optional(),
-        secretKey: z.string().optional(),
-        username: z.string().optional(),
-        password: z.string().optional(),
-        websiteUrl: z.string().optional(),
-        customFields: z
-          .array(z.object({ key: z.string(), value: z.string(), type: z.enum(["text", "password"]).optional() }))
-          .optional(),
-        notes: z.string().optional()
-      })
+      preview: z.string().max(80).optional(),
+      encryptedPayload: z.string().min(1),
+      iv: z.string().min(1).max(128),
+      authTag: z.string().min(1).max(128)
     });
     const parsed = bodySchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ message: "表单字段不合法" });
     }
     try {
-      const item = createVaultItem(parsed.data, vaultKey);
+      const item = createVaultItem(parsed.data);
       return { item };
     } catch (err: any) {
       return reply.code(400).send({ message: err.message || "保存凭据失败" });
@@ -145,11 +154,7 @@ export async function vaultRoutes(app: FastifyInstance) {
 
   app.put("/api/vault/items/:id", async (request, reply) => {
     if (!requireAuth(request, reply)) return;
-    const vaultToken = request.headers["x-vault-token"] as string | undefined;
-    const vaultKey = getVaultKeyFromToken(vaultToken);
-    if (!vaultKey) {
-      return reply.code(401).send({ message: "保险箱已锁定，请先解锁" });
-    }
+    if (!requireVaultSession(request, reply)) return;
     const { id } = request.params as { id: string };
     const bodySchema = z.object({
       category: z.string().optional(),
@@ -158,27 +163,17 @@ export async function vaultRoutes(app: FastifyInstance) {
       credentialType: z.enum(["api_key", "secret_pair", "user_password", "custom"]).optional(),
       iconUrl: z.string().optional(),
       tags: z.array(z.string()).optional(),
-      payload: z
-        .object({
-          apiKey: z.string().optional(),
-          secretId: z.string().optional(),
-          secretKey: z.string().optional(),
-          username: z.string().optional(),
-          password: z.string().optional(),
-          websiteUrl: z.string().optional(),
-          customFields: z
-            .array(z.object({ key: z.string(), value: z.string(), type: z.enum(["text", "password"]).optional() }))
-            .optional(),
-          notes: z.string().optional()
-        })
-        .optional()
+      preview: z.string().max(80).optional(),
+      encryptedPayload: z.string().min(1).optional(),
+      iv: z.string().min(1).max(128).optional(),
+      authTag: z.string().min(1).max(128).optional()
     });
     const parsed = bodySchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ message: "表单字段不合法" });
     }
     try {
-      const item = updateVaultItem(id, parsed.data, vaultKey);
+      const item = updateVaultItem(id, parsed.data);
       return { item };
     } catch (err: any) {
       return reply.code(400).send({ message: err.message || "更新凭据失败" });
@@ -187,11 +182,7 @@ export async function vaultRoutes(app: FastifyInstance) {
 
   app.delete("/api/vault/items/:id", async (request, reply) => {
     if (!requireAuth(request, reply)) return;
-    const vaultToken = request.headers["x-vault-token"] as string | undefined;
-    const vaultKey = getVaultKeyFromToken(vaultToken);
-    if (!vaultKey) {
-      return reply.code(401).send({ message: "保险箱已锁定，请先解锁" });
-    }
+    if (!requireVaultSession(request, reply)) return;
     const { id } = request.params as { id: string };
     const success = deleteVaultItem(id);
     return { success };

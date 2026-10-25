@@ -27,7 +27,7 @@ export async function bookmarksRoutes(app: FastifyInstance) {
         return reply.code(400).send({ message: "请输入有效的 URL" });
       }
 
-      const result = await createBookmark(payload.data);
+      const result = await createBookmark({ ...payload.data, userId: shared.ownerIdFrom(request) });
       return reply.code(result.status === "exists" ? 200 : 201).send(result);
     }
   );
@@ -53,6 +53,7 @@ export async function bookmarksRoutes(app: FastifyInstance) {
       const query = request.query as Record<string, string | undefined>;
       return {
         bookmarks: listBookmarks({
+          userId: shared.ownerIdFrom(request),
           q: query.q,
           category: query.category,
           home: query.home === "true",
@@ -90,7 +91,7 @@ export async function bookmarksRoutes(app: FastifyInstance) {
     },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      const bookmark = updateBookmark(id, request.body as Record<string, unknown>);
+      const bookmark = updateBookmark(id, shared.ownerIdFrom(request), request.body as Record<string, unknown>);
 
       if (!bookmark) {
         return reply.code(404).send({ message: "收藏不存在" });
@@ -117,7 +118,7 @@ export async function bookmarksRoutes(app: FastifyInstance) {
     },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      if (!deleteBookmark(id)) {
+      if (!deleteBookmark(id, shared.ownerIdFrom(request))) {
         return reply.code(404).send({ message: "收藏不存在" });
       }
 
@@ -143,7 +144,7 @@ export async function bookmarksRoutes(app: FastifyInstance) {
     async (request) => {
       const query = request.query as Record<string, string | undefined>;
       const found = query.url
-        ? listBookmarks({ archived: true }).find(
+        ? listBookmarks({ userId: shared.ownerIdFrom(request), archived: true }).find(
             (bookmark) => bookmark.url === query.url || bookmark.normalizedUrl === query.url
           )
         : null;
@@ -172,7 +173,7 @@ export async function bookmarksRoutes(app: FastifyInstance) {
     },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      const bookmark = getBookmarkById(id);
+      const bookmark = getBookmarkById(id, shared.ownerIdFrom(request));
 
       if (!bookmark) {
         return reply.code(404).send({ message: "收藏不存在" });

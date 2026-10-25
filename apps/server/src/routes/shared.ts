@@ -1,4 +1,10 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+
+export function ownerIdFrom(request: FastifyRequest) {
+  const ownerId = (request as FastifyRequest & { ownerId?: string }).ownerId;
+  if (!ownerId) throw new Error("缺少当前用户");
+  return ownerId;
+}
 import { z } from "zod";
 import { config } from "../config.js";
 import { generateAssistantToolResultReply, planAssistantToolCall } from "../services/ai.js";
@@ -81,8 +87,8 @@ export const updateAvatarSchema = z.object({
   avatarUrl: z.string().max(1500000)
 });
 
-export const assistantMaxAttachmentSize = 20 * 1024 * 1024;
-export const assistantMaxAttachmentDataUrlSize = 30 * 1024 * 1024;
+export const assistantMaxAttachmentSize = 8 * 1024 * 1024;
+export const assistantMaxAttachmentDataUrlSize = 12 * 1024 * 1024;
 
 export const assistantAttachmentSchema = z.object({
   id: z.string().optional(),
@@ -96,14 +102,14 @@ export const assistantAttachmentSchema = z.object({
 export const assistantSchema = z.object({
   message: z.string().min(1),
   activeCategory: z.string().optional(),
-  attachments: z.array(assistantAttachmentSchema).max(6).optional()
+  attachments: z.array(assistantAttachmentSchema).max(4).optional()
 });
 
 export const assistantStreamSchema = z.object({
   conversationId: z.string().optional(),
   message: z.string().min(1),
   activeCategory: z.string().optional(),
-  attachments: z.array(assistantAttachmentSchema).max(6).optional(),
+  attachments: z.array(assistantAttachmentSchema).max(4).optional(),
   model: z.string().optional(),
   effort: z.enum(["关闭", "默认", "低", "中", "高", "最大"]).optional()
 });
@@ -316,12 +322,12 @@ export function toAssistantBookmarkHint(bookmark: ReturnType<typeof listBookmark
   };
 }
 
-export function findAssistantBookmarkCandidates(message: string) {
-  const directMatches = listBookmarks({ q: message }).slice(0, 8);
+export function findAssistantBookmarkCandidates(message: string, userId: string) {
+  const directMatches = listBookmarks({ userId, q: message }).slice(0, 8);
   const byId = new Map(directMatches.map((bookmark) => [bookmark.id, bookmark]));
   const normalizedMessage = message.toLowerCase();
 
-  for (const bookmark of listBookmarks({ archived: false })) {
+  for (const bookmark of listBookmarks({ userId, archived: false })) {
     if (byId.has(bookmark.id)) {
       continue;
     }

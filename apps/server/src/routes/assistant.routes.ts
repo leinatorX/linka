@@ -40,8 +40,8 @@ export async function assistantRoutes(app: FastifyInstance) {
         tags: ["AI 助手"]
       }
     },
-    async () => ({
-      conversations: listAssistantConversations()
+    async (request) => ({
+      conversations: listAssistantConversations(shared.ownerIdFrom(request))
     })
   );
 
@@ -62,7 +62,7 @@ export async function assistantRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const body = request.body as { title?: string } | undefined;
       return reply.code(201).send({
-        conversation: createAssistantConversation(body?.title?.trim() || "新对话")
+        conversation: createAssistantConversation(shared.ownerIdFrom(request), body?.title?.trim() || "新对话")
       });
     }
   );
@@ -84,7 +84,7 @@ export async function assistantRoutes(app: FastifyInstance) {
     },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      const conversation = getAssistantConversation(id);
+      const conversation = getAssistantConversation(id, shared.ownerIdFrom(request));
 
       if (!conversation) {
         return reply.code(404).send({ message: "对话不存在" });
@@ -117,7 +117,7 @@ export async function assistantRoutes(app: FastifyInstance) {
         return reply.code(400).send({ message: "请输入有效的历史记录标题" });
       }
 
-      const conversation = updateAssistantConversationTitle(id, payload.data.title);
+      const conversation = updateAssistantConversationTitle(shared.ownerIdFrom(request), id, payload.data.title);
       if (!conversation) {
         return reply.code(404).send({ message: "对话不存在" });
       }
@@ -144,7 +144,7 @@ export async function assistantRoutes(app: FastifyInstance) {
     async (request) => {
       const { id } = request.params as { id: string };
       return {
-        deleted: deleteAssistantConversations([id])
+        deleted: deleteAssistantConversations(shared.ownerIdFrom(request), [id])
       };
     }
   );
@@ -165,7 +165,7 @@ export async function assistantRoutes(app: FastifyInstance) {
       }
 
       return {
-        deleted: deleteAssistantConversations(payload.data.ids)
+        deleted: deleteAssistantConversations(shared.ownerIdFrom(request), payload.data.ids)
       };
     }
   );
@@ -195,7 +195,7 @@ export async function assistantRoutes(app: FastifyInstance) {
       effectiveMessage = effectiveMessage.replace(mentionRegex, (match, title) => `[${title}] `).trim();
 
       for (const match of rawMessage.matchAll(mentionRegex)) {
-        const bm = await getBookmarkById(match[2]);
+        const bm = await getBookmarkById(match[2], shared.ownerIdFrom(request));
         if (bm) mentionBookmarks.push(bm);
       }
 
@@ -209,19 +209,19 @@ export async function assistantRoutes(app: FastifyInstance) {
       const catRegex = /\$\[(.*?)\]\((.*?)\)/g;
       effectiveMessage = effectiveMessage.replace(catRegex, (match, name) => `[${name}分类] `).trim();
 
-      const results = shared.findAssistantBookmarkCandidates(effectiveMessage);
+      const results = shared.findAssistantBookmarkCandidates(effectiveMessage, shared.ownerIdFrom(request));
       for (const bm of mentionBookmarks) {
         if (!results.some((b) => b.id === bm.id)) {
           results.unshift(bm);
         }
       }
 
-      const toolContext = { activeCategory: payload.data.activeCategory };
+      const toolContext = { userId: shared.ownerIdFrom(request), activeCategory: payload.data.activeCategory };
       const toolPlan =
         inferAssistantToolPlan(effectiveMessage, toolContext) ??
         (await planAssistantToolCall({
           message: effectiveMessage,
-          categories: listCategories().map((category) => category.name),
+          categories: listCategories(shared.ownerIdFrom(request)).map((category) => category.name),
           activeCategory: payload.data.activeCategory,
           bookmarkHints: results.map(shared.toAssistantBookmarkHint),
           webSearchEnabled: isSearchEnabled()
@@ -319,7 +319,7 @@ export async function assistantRoutes(app: FastifyInstance) {
       effectiveMessage = effectiveMessage.replace(mentionRegex, (match, title) => `[${title}] `).trim();
 
       for (const match of rawMessage.matchAll(mentionRegex)) {
-        const bm = await getBookmarkById(match[2]);
+        const bm = await getBookmarkById(match[2], shared.ownerIdFrom(request));
         if (bm) mentionBookmarks.push(bm);
       }
 
@@ -333,11 +333,18 @@ export async function assistantRoutes(app: FastifyInstance) {
       const catRegex = /\$\[(.*?)\]\((.*?)\)/g;
       effectiveMessage = effectiveMessage.replace(catRegex, (match, name) => `[${name}分类] `).trim();
 
-      let conversation = ensureAssistantConversation(conversationId, rawMessage);
-      const history = buildConversationContext(conversation.id);
+      const ownerId = shared.ownerIdFrom(request);
+      let conversation = ensureAssistantConversation(ownerId, conversationId, rawMessage);
+      const history = buildConversationContext(ownerId, conversation.id);
       const shouldGenerateTitle = history.length === 0;
       shared.writeSse(reply.raw, "meta", { conversation });
-      addAssistantMessage(conversation.id, "user", rawMessage, attachments as AssistantAttachment[] | undefined);
+      addAssistantMessage(
+        ownerId,
+        conversation.id,
+        "user",
+        rawMessage,
+        attachments as AssistantAttachment[] | undefined
+      );
       shared.writeSse(reply.raw, "status", { text: "正在分析您的意图..." });
 
       async function refreshConversationTitle(assistantReply: string) {
@@ -347,11 +354,12 @@ export async function assistantRoutes(app: FastifyInstance) {
 
         const title = await generateAssistantConversationTitle({ userMessage: rawMessage, assistantReply, model });
         if (title) {
-          conversation = updateAssistantConversationAutoTitle(conversation.id, rawMessage, title) ?? conversation;
+          conversation =
+            updateAssistantConversationAutoTitle(ownerId, conversation.id, rawMessage, title) ?? conversation;
         }
       }
 
-      const results = shared.findAssistantBookmarkCandidates(effectiveMessage);
+      const results = shared.findAssistantBookmarkCandidates(effectiveMessage, ownerId);
       for (const bm of mentionBookmarks) {
         if (!results.some((b) => b.id === bm.id)) {
           results.unshift(bm);
@@ -362,7 +370,7 @@ export async function assistantRoutes(app: FastifyInstance) {
       let hasToolResultCardPayload = false;
       let latestToolBookmark: (typeof results)[number] | undefined;
 
-      const toolContext = { activeCategory, history };
+      const toolContext = { userId: ownerId, activeCategory, history };
       const fastToolPlan = inferAssistantToolPlan(effectiveMessage, toolContext);
 
       if (fastToolPlan) {
@@ -377,7 +385,7 @@ export async function assistantRoutes(app: FastifyInstance) {
           webContext = (webContext ? webContext + "\n" : "") + webSearchFallbackResult.message;
         } else if (webSearchFallbackResult) {
           const text = await shared.renderAssistantToolMessage(effectiveMessage, webSearchFallbackResult);
-          addAssistantMessage(conversation.id, "assistant", text);
+          addAssistantMessage(ownerId, conversation.id, "assistant", text);
           void refreshConversationTitle(text);
           shared.writeSse(reply.raw, "delta", { text });
           shared.writeSse(reply.raw, "done", { ...webSearchFallbackResult, message: text, conversation });
@@ -390,7 +398,7 @@ export async function assistantRoutes(app: FastifyInstance) {
             webContext = (webContext ? webContext + "\n" : "") + toolResult.message;
           } else {
             const text = await shared.renderAssistantToolMessage(effectiveMessage, toolResult);
-            addAssistantMessage(conversation.id, "assistant", text);
+            addAssistantMessage(ownerId, conversation.id, "assistant", text);
             void refreshConversationTitle(text);
             shared.writeSse(reply.raw, "delta", { text });
             shared.writeSse(reply.raw, "done", { ...toolResult, message: text, conversation });
@@ -402,7 +410,7 @@ export async function assistantRoutes(app: FastifyInstance) {
 
       if (shared.isConfirmationOnly(effectiveMessage)) {
         const text = "没有找到可执行的待确认操作。请把要操作的书签或分类名称一起说清楚。";
-        addAssistantMessage(conversation.id, "assistant", text);
+        addAssistantMessage(ownerId, conversation.id, "assistant", text);
         void refreshConversationTitle(text);
         shared.writeSse(reply.raw, "delta", { text });
         shared.writeSse(reply.raw, "done", {
@@ -436,7 +444,8 @@ export async function assistantRoutes(app: FastifyInstance) {
           effort,
           webContext,
           tools: nativeTools,
-          activeCategory: toolContext.activeCategory
+          activeCategory: toolContext.activeCategory,
+          userId: ownerId
         })) {
           if (chunk.type === "reasoning") {
             shared.writeSse(reply.raw, "reasoning", { text: chunk.text });
@@ -489,7 +498,7 @@ export async function assistantRoutes(app: FastifyInstance) {
             ? lastToolResult.message
             : fullText.trim() || lastToolResult?.message || "我暂时没有生成有效回复。";
         const doneResults = hasToolResultCardPayload ? toolResultCards : results.length ? results : undefined;
-        addAssistantMessage(conversation.id, "assistant", finalText);
+        addAssistantMessage(ownerId, conversation.id, "assistant", finalText);
         void refreshConversationTitle(finalText);
         shared.writeSse(reply.raw, "done", {
           ...lastToolResult,
@@ -506,7 +515,7 @@ export async function assistantRoutes(app: FastifyInstance) {
         const text = webContext
           ? shared.assistantWebContextFallbackMessage(webContext)
           : shared.assistantErrorMessage(error, Boolean(attachments?.length));
-        addAssistantMessage(conversation.id, "assistant", text);
+        addAssistantMessage(ownerId, conversation.id, "assistant", text);
         shared.writeSse(reply.raw, "delta", { text });
         shared.writeSse(reply.raw, "done", {
           type: "message",

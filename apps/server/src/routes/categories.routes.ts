@@ -17,8 +17,8 @@ export async function categoriesRoutes(app: FastifyInstance) {
         tags: ["分类"]
       }
     },
-    async () => ({
-      categories: listCategories()
+    async (request) => ({
+      categories: listCategories(shared.ownerIdFrom(request))
     })
   );
 
@@ -38,7 +38,7 @@ export async function categoriesRoutes(app: FastifyInstance) {
       }
 
       try {
-        return reply.code(201).send({ category: createCategory(payload.data.name) });
+        return reply.code(201).send({ category: createCategory(payload.data.name, shared.ownerIdFrom(request)) });
       } catch {
         return reply.code(409).send({ message: "分类已存在" });
       }
@@ -69,7 +69,7 @@ export async function categoriesRoutes(app: FastifyInstance) {
       }
 
       try {
-        const category = updateCategory(id, payload.data.name);
+        const category = updateCategory(id, payload.data.name, shared.ownerIdFrom(request));
         if (!category) {
           return reply.code(404).send({ message: "分类不存在或不可修改" });
         }
@@ -98,7 +98,7 @@ export async function categoriesRoutes(app: FastifyInstance) {
     },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      if (!deleteCategory(id)) {
+      if (!deleteCategory(id, shared.ownerIdFrom(request))) {
         return reply.code(404).send({ message: "分类不存在或不可删除" });
       }
 
@@ -120,7 +120,7 @@ export async function categoriesRoutes(app: FastifyInstance) {
       if (!payload.success) {
         return reply.code(400).send({ message: "排序参数无效" });
       }
-      return { categories: reorderCategories(payload.data.orderedIds) };
+      return { categories: reorderCategories(payload.data.orderedIds, shared.ownerIdFrom(request)) };
     }
   );
 }
