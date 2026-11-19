@@ -1,19 +1,81 @@
 /* Animations */
-.fade-move,
-.fade-enter-active {
-  transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
-  transition-delay: var(--stagger-delay, 0s);
+/* 卡片 3D 级联入场与平滑重排：位移 + 缩放 + 轻微翻转 + 模糊收敛，只在允许动态时启用 */
+@media (prefers-reduced-motion: no-preference) {
+  /* 重排仅过渡 transform，不携带 stagger 延迟，避免拖影与迟滞 */
+  .fade-move {
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .card-grid {
+    perspective: 1200px;
+  }
+
+  .fade-enter-active {
+    transition:
+      opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: var(--stagger-delay, 0s);
+  }
+
+  .fade-enter-from {
+    opacity: 0;
+    transform: translateY(34px) scale(0.93) rotateX(14deg);
+    filter: blur(10px);
+  }
+
+  .fade-leave-active {
+    transition:
+      opacity 0.18s ease-out,
+      transform 0.18s ease-out,
+      filter 0.18s ease-out;
+  }
+
+  .fade-leave-to {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.96);
+    filter: blur(4px);
+  }
 }
-.fade-leave-active {
-  transition: all 0.15s ease-out;
+
+/* 减弱动态偏好：保留快速淡入淡出，去掉位移/缩放/模糊等空间运动 */
+@media (prefers-reduced-motion: reduce) {
+  .fade-enter-active,
+  .fade-leave-active {
+    transition: opacity 0.15s ease-out;
+  }
+
+  .fade-enter-from,
+  .fade-leave-to {
+    opacity: 0;
+  }
 }
-.fade-enter-from {
-  opacity: 0;
-  transform: translateY(20px) scale(0.98);
+
+/* 页面级切换动效：router.ts 在导航时启动 View Transitions，这里定义整页出入场关键帧 */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: 220ms cubic-bezier(0.4, 0, 0.2, 1) both page-exit;
+  }
+
+  ::view-transition-new(root) {
+    animation: 480ms cubic-bezier(0.22, 1, 0.36, 1) both page-enter;
+  }
 }
-.fade-leave-to {
-  opacity: 0;
-  transform: scale(0.95);
+
+@keyframes page-exit {
+  to {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.985);
+    filter: blur(6px);
+  }
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.985);
+    filter: blur(10px);
+  }
 }
 
 /* Responsive */
