@@ -779,9 +779,14 @@
   padding: 2px;
   background: linear-gradient(90deg, #007aff, #5856d6, #ff2d55, #34c759, #ff9500, #007aff);
   background-size: 200% 200%;
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
-          mask-composite: exclude;
+  mask-composite: exclude;
   opacity: 0;
   transition: opacity 0.3s ease-in-out;
   animation: siriGlow 2s linear infinite;

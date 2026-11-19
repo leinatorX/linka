@@ -817,11 +817,28 @@
   transform: scale(1);
 }
 
-.bookmark-card:hover .icon-action.secondary-action:nth-child(1) { transition-delay: 0ms; }
-.bookmark-card:hover .icon-action.secondary-action:nth-child(2) { transition-delay: 30ms; }
-.bookmark-card:hover .icon-action.secondary-action:nth-child(3) { transition-delay: 60ms; }
-.bookmark-card:hover .icon-action.secondary-action:nth-child(4) { transition-delay: 90ms; }
+/* 支持 sibling-index() 的浏览器用单条规则实现悬停操作逐个浮现（1 基索引，首个为 0ms） */
+@supports (transition-delay: calc(sibling-index() * 30ms)) {
+  .bookmark-card:hover .icon-action.secondary-action {
+    transition-delay: calc((sibling-index() - 1) * 30ms);
+  }
+}
 
+/* 回退：旧浏览器保留原 :nth-child 逐项延迟 */
+@supports not (transition-delay: calc(sibling-index() * 30ms)) {
+  .bookmark-card:hover .icon-action.secondary-action:nth-child(1) {
+    transition-delay: 0ms;
+  }
+  .bookmark-card:hover .icon-action.secondary-action:nth-child(2) {
+    transition-delay: 30ms;
+  }
+  .bookmark-card:hover .icon-action.secondary-action:nth-child(3) {
+    transition-delay: 60ms;
+  }
+  .bookmark-card:hover .icon-action.secondary-action:nth-child(4) {
+    transition-delay: 90ms;
+  }
+}
 
 .icon-action:hover {
   background: var(--bg-surface-hover);

@@ -31,6 +31,16 @@ async function copy(text: string) {
   }
 }
 
+// TextEncoder 输出需转成二进制串才能交给 btoa；分块拼接避免超长输入触发调用栈上限
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
 function encode() {
   errorMsg.value = "";
   if (!inputStr.value) {
@@ -39,7 +49,7 @@ function encode() {
   }
   try {
     if (currentMode.value === "Text Base64") {
-      outputStr.value = btoa(unescape(encodeURIComponent(inputStr.value)));
+      outputStr.value = bytesToBase64(new TextEncoder().encode(inputStr.value));
     } else {
       outputStr.value = encodeURIComponent(inputStr.value);
     }
@@ -56,7 +66,9 @@ function decode() {
   }
   try {
     if (currentMode.value === "Text Base64") {
-      outputStr.value = decodeURIComponent(escape(atob(inputStr.value)));
+      // atob 得到 Latin1 字节串，先还原为 UTF-8 字节再用 fatal 模式严格解码，非法序列抛错进入 catch
+      const bytes = Uint8Array.from(atob(inputStr.value), (char) => char.charCodeAt(0));
+      outputStr.value = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } else {
       outputStr.value = decodeURIComponent(inputStr.value);
     }

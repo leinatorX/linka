@@ -13,6 +13,8 @@ export function useTheme() {
     root.classList.toggle("light-theme", nextTheme === "light");
     root.classList.toggle("dark-theme", nextTheme === "dark");
     root.setAttribute("data-theme", nextTheme);
+    // 同步 color-scheme 声明，保证原生控件（表单、滚动条）与页面主题一致
+    document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", nextTheme);
   };
 
   const initTheme = () => {

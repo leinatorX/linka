@@ -3,14 +3,26 @@
   flex-direction: column;
   gap: 8px;
   padding-right: 8px;
+  /* 优先使用标准滚动条属性，与 assistant.css 等处的现代写法保持一致 */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
 }
 
-.bookmark-manage-list::-webkit-scrollbar {
-  width: 6px;
-}
-.bookmark-manage-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 3px;
+/* 不支持 scrollbar-color 的浏览器回退到 WebKit 伪元素 */
+@supports not (scrollbar-color: auto) {
+  .bookmark-manage-list {
+    /* 避免 scrollbar-width 抑制 ::-webkit-scrollbar 定制 */
+    scrollbar-width: auto;
+  }
+
+  .bookmark-manage-list::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .bookmark-manage-list::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 3px;
+  }
 }
 
 .bookmark-manage-item {

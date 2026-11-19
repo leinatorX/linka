@@ -3,6 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 主题声明需早于 CSS 与首帧渲染：默认暗色，随后由内联脚本按本地偏好纠正 -->
+    <meta name="color-scheme" content="dark" />
+    <script>
+      // 防止刷新时主题闪烁（FOUC）：在 Vue 挂载前先把保存的主题同步到 meta
+      try {
+        var savedTheme = localStorage.getItem("linka-theme");
+        if (savedTheme === "light" || savedTheme === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = savedTheme;
+        }
+      } catch (e) {}
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Linka</title>
   </head>

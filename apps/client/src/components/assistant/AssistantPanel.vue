@@ -227,7 +227,7 @@ watch(
   (newVal) => {
     if (!editorRef.value) return;
     if (newVal === "") {
-      editorRef.value.innerHTML = "";
+      editorRef.value.replaceChildren();
     }
   }
 );
