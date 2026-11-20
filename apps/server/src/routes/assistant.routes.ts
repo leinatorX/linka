@@ -370,61 +370,61 @@ export async function assistantRoutes(app: FastifyInstance) {
       let hasToolResultCardPayload = false;
       let latestToolBookmark: (typeof results)[number] | undefined;
 
-      const toolContext = { userId: ownerId, activeCategory, history };
-      const fastToolPlan = inferAssistantToolPlan(effectiveMessage, toolContext);
+      let changed = false;
+      let categoriesChanged = false;
+      // 将快速工具推断与执行一并纳入 try/catch/finally，避免前置异常导致 SSE 连接悬空卡死
+      try {
+        const toolContext = { userId: ownerId, activeCategory, history };
+        const fastToolPlan = inferAssistantToolPlan(effectiveMessage, toolContext);
 
-      if (fastToolPlan) {
-        shared.writeSse(reply.raw, "status", { text: "正在执行快速指令..." });
-        const toolResult = await executeAssistantToolPlan(fastToolPlan, effectiveMessage, toolContext);
-        const webSearchFallbackResult = await shared.maybeExecuteWebSearchFallback(
-          effectiveMessage,
-          fastToolPlan,
-          toolResult
-        );
-        if (webSearchFallbackResult?.type === "web_context") {
-          webContext = (webContext ? webContext + "\n" : "") + webSearchFallbackResult.message;
-        } else if (webSearchFallbackResult) {
-          const text = await shared.renderAssistantToolMessage(effectiveMessage, webSearchFallbackResult);
-          addAssistantMessage(ownerId, conversation.id, "assistant", text);
-          void refreshConversationTitle(text);
-          shared.writeSse(reply.raw, "delta", { text });
-          shared.writeSse(reply.raw, "done", { ...webSearchFallbackResult, message: text, conversation });
-          reply.raw.end();
-          return;
-        }
-
-        if (toolResult && !webSearchFallbackResult) {
-          if (toolResult.type === "web_context") {
-            webContext = (webContext ? webContext + "\n" : "") + toolResult.message;
-          } else {
-            const text = await shared.renderAssistantToolMessage(effectiveMessage, toolResult);
+        if (fastToolPlan) {
+          shared.writeSse(reply.raw, "status", { text: "正在执行快速指令..." });
+          const toolResult = await executeAssistantToolPlan(fastToolPlan, effectiveMessage, toolContext);
+          const webSearchFallbackResult = await shared.maybeExecuteWebSearchFallback(
+            effectiveMessage,
+            fastToolPlan,
+            toolResult
+          );
+          if (webSearchFallbackResult?.type === "web_context") {
+            webContext = (webContext ? webContext + "\n" : "") + webSearchFallbackResult.message;
+          } else if (webSearchFallbackResult) {
+            const text = await shared.renderAssistantToolMessage(effectiveMessage, webSearchFallbackResult);
             addAssistantMessage(ownerId, conversation.id, "assistant", text);
             void refreshConversationTitle(text);
             shared.writeSse(reply.raw, "delta", { text });
-            shared.writeSse(reply.raw, "done", { ...toolResult, message: text, conversation });
+            shared.writeSse(reply.raw, "done", { ...webSearchFallbackResult, message: text, conversation });
             reply.raw.end();
             return;
           }
+
+          if (toolResult && !webSearchFallbackResult) {
+            if (toolResult.type === "web_context") {
+              webContext = (webContext ? webContext + "\n" : "") + toolResult.message;
+            } else {
+              const text = await shared.renderAssistantToolMessage(effectiveMessage, toolResult);
+              addAssistantMessage(ownerId, conversation.id, "assistant", text);
+              void refreshConversationTitle(text);
+              shared.writeSse(reply.raw, "delta", { text });
+              shared.writeSse(reply.raw, "done", { ...toolResult, message: text, conversation });
+              reply.raw.end();
+              return;
+            }
+          }
         }
-      }
 
-      if (shared.isConfirmationOnly(effectiveMessage)) {
-        const text = "没有找到可执行的待确认操作。请把要操作的书签或分类名称一起说清楚。";
-        addAssistantMessage(ownerId, conversation.id, "assistant", text);
-        void refreshConversationTitle(text);
-        shared.writeSse(reply.raw, "delta", { text });
-        shared.writeSse(reply.raw, "done", {
-          type: "message",
-          message: text,
-          conversation
-        });
-        reply.raw.end();
-        return;
-      }
+        if (shared.isConfirmationOnly(effectiveMessage)) {
+          const text = "没有找到可执行的待确认操作。请把要操作的书签或分类名称一起说清楚。";
+          addAssistantMessage(ownerId, conversation.id, "assistant", text);
+          void refreshConversationTitle(text);
+          shared.writeSse(reply.raw, "delta", { text });
+          shared.writeSse(reply.raw, "done", {
+            type: "message",
+            message: text,
+            conversation
+          });
+          return;
+        }
 
-      let changed = false;
-      let categoriesChanged = false;
-      try {
         shared.writeSse(reply.raw, "status", { text: "正在思考与生成回答..." });
         const activeConfig = getActiveAiConfig(model);
         const nativeTools =
@@ -525,7 +525,9 @@ export async function assistantRoutes(app: FastifyInstance) {
           conversation
         });
       } finally {
-        reply.raw.end();
+        if (!reply.raw.writableEnded) {
+          reply.raw.end();
+        }
       }
     }
   );
@@ -603,7 +605,9 @@ export async function assistantRoutes(app: FastifyInstance) {
         shared.writeSse(reply.raw, "error", { message: error.message || "Request failed" });
         shared.writeSse(reply.raw, "done", {});
       } finally {
-        reply.raw.end();
+        if (!reply.raw.writableEnded) {
+          reply.raw.end();
+        }
       }
     }
   );

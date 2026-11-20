@@ -546,31 +546,52 @@
   display: none;
 }
 
-/* 自定义柔和细滚动条 */
-.library-list::-webkit-scrollbar,
-.library-detail::-webkit-scrollbar,
-.code-window-content::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* 自定义柔和细滚动条：优先采用标准属性，旧浏览器通过 @supports 回退到 WebKit 伪元素 */
+.library-list,
+.library-detail,
+.code-window-content {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
 }
 
-.library-list::-webkit-scrollbar-thumb,
-.library-detail::-webkit-scrollbar-thumb,
-.code-window-content::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 3px;
+:root.light-theme .library-list,
+:root.light-theme .library-detail,
+:root.light-theme .code-window-content {
+  scrollbar-color: rgba(0, 0, 0, 0.16) transparent;
 }
 
-:root.light-theme .library-list::-webkit-scrollbar-thumb,
-:root.light-theme .library-detail::-webkit-scrollbar-thumb,
-:root.light-theme .code-window-content::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.15);
-}
+@supports not (scrollbar-color: auto) {
+  .library-list,
+  .library-detail,
+  .code-window-content {
+    scrollbar-width: auto;
+  }
 
-.library-list::-webkit-scrollbar-track,
-.library-detail::-webkit-scrollbar-track,
-.code-window-content::-webkit-scrollbar-track {
-  background: transparent;
+  .library-list::-webkit-scrollbar,
+  .library-detail::-webkit-scrollbar,
+  .code-window-content::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .library-list::-webkit-scrollbar-thumb,
+  .library-detail::-webkit-scrollbar-thumb,
+  .code-window-content::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 3px;
+  }
+
+  :root.light-theme .library-list::-webkit-scrollbar-thumb,
+  :root.light-theme .library-detail::-webkit-scrollbar-thumb,
+  :root.light-theme .code-window-content::-webkit-scrollbar-thumb {
+    background: rgba(0, 0, 0, 0.16);
+  }
+
+  .library-list::-webkit-scrollbar-track,
+  .library-detail::-webkit-scrollbar-track,
+  .code-window-content::-webkit-scrollbar-track {
+    background: transparent;
+  }
 }
 
 /* 响应式适配：移动端折叠双栏 */

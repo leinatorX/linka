@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
+import { nextTick, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Eye, EyeOff, Plus, Trash2, X } from "@lucide/vue";
+import { useNativeDialog } from "../../composables/useNativeDialog";
 import type { VaultCredentialType, VaultItemDetail } from "../../types";
 
 const props = defineProps<{
@@ -15,6 +16,8 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const addFieldTitleId = useId();
+const addFieldDialogRef = ref<HTMLDialogElement | null>(null);
 
 const serviceName = ref("");
 const title = ref("");
@@ -50,7 +53,7 @@ watch(
       credentialType.value = val.credentialType || "custom";
       iconUrl.value = val.iconUrl || "";
       tagsInput.value = (val.tags || []).join(", ");
-      
+
       const p = val.payload || {};
       apiKey.value = p.apiKey || "";
       secretId.value = p.secretId || "";
@@ -104,6 +107,12 @@ function closeAddFieldModal() {
   showAddFieldModal.value = false;
 }
 
+const { closedByAttr: addFieldClosedBy } = useNativeDialog(
+  addFieldDialogRef,
+  () => showAddFieldModal.value,
+  closeAddFieldModal
+);
+
 function confirmAddField() {
   if (!newFieldLabel.value.trim()) return;
   customFields.value.push({
@@ -125,9 +134,12 @@ function removeCustomField(index: number) {
 
 function handleSave() {
   if (!serviceName.value.trim()) return;
-  
-  const tags = tagsInput.value.split(/[,，]/).map(tag => tag.trim()).filter(Boolean);
-    
+
+  const tags = tagsInput.value
+    .split(/[,，]/)
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+
   const payload: any = {
     apiKey: apiKey.value || undefined,
     secretId: secretId.value || undefined,
@@ -144,7 +156,7 @@ function handleSave() {
       })),
     notes: notes.value || undefined
   };
-  
+
   const itemData = {
     serviceName: serviceName.value.trim(),
     title: title.value.trim() || serviceName.value.trim(),
@@ -154,7 +166,7 @@ function handleSave() {
     tags,
     payload
   };
-  
+
   emit("save", itemData, props.initialData?.id);
 }
 </script>
@@ -163,7 +175,7 @@ function handleSave() {
   <div class="library-editor">
     <div class="editor-card">
       <div class="modal-header">
-        <h3>{{ initialData ? t('vault.editItem') : t('vault.newItem') }}</h3>
+        <h3>{{ initialData ? t("vault.editItem") : t("vault.newItem") }}</h3>
         <button class="close-btn" :aria-label="t('common.cancel')" :disabled="saving" @click="$emit('close')">
           <X :size="18" />
         </button>
@@ -172,69 +184,60 @@ function handleSave() {
       <div class="modal-body">
         <div class="form-row gap-2">
           <div class="form-group flex-1">
-            <label>{{ t('vault.serviceName') }} *</label>
-            <input
-              v-model="serviceName"
-              type="text"
-              :placeholder="t('vault.serviceNamePlaceholder')"
-              required
-            />
+            <label>{{ t("vault.serviceName") }} *</label>
+            <input v-model="serviceName" type="text" :placeholder="t('vault.serviceNamePlaceholder')" required />
           </div>
         </div>
 
         <div class="form-row gap-2">
           <div class="form-group flex-1">
-            <label>{{ t('vault.category') }}</label>
+            <label>{{ t("vault.category") }}</label>
             <select v-model="category">
-              <option value="ai_provider">{{ t('vault.categories.ai_provider') }}</option>
-              <option value="cloud_service">{{ t('vault.categories.cloud_service') }}</option>
-              <option value="account_login">{{ t('vault.categories.account_login') }}</option>
-              <option value="custom">{{ t('vault.categories.custom') }}</option>
+              <option value="ai_provider">{{ t("vault.categories.ai_provider") }}</option>
+              <option value="cloud_service">{{ t("vault.categories.cloud_service") }}</option>
+              <option value="account_login">{{ t("vault.categories.account_login") }}</option>
+              <option value="custom">{{ t("vault.categories.custom") }}</option>
             </select>
           </div>
           <div class="form-group flex-1">
-            <label>{{ t('vault.credentialType') }}</label>
+            <label>{{ t("vault.credentialType") }}</label>
             <select v-model="credentialType">
-              <option value="api_key">{{ t('vault.types.api_key') }}</option>
-              <option value="secret_pair">{{ t('vault.types.secret_pair') }}</option>
-              <option value="user_password">{{ t('vault.types.user_password') }}</option>
-              <option value="custom">{{ t('vault.types.custom') }}</option>
+              <option value="api_key">{{ t("vault.types.api_key") }}</option>
+              <option value="secret_pair">{{ t("vault.types.secret_pair") }}</option>
+              <option value="user_password">{{ t("vault.types.user_password") }}</option>
+              <option value="custom">{{ t("vault.types.custom") }}</option>
             </select>
           </div>
         </div>
 
         <!-- Dynamic Inputs based on type -->
         <div v-if="credentialType === 'api_key'" class="form-group">
-          <label>{{ t('vault.apiKey') }}</label>
-          <input
-            v-model="apiKey"
-            type="password"
-            :placeholder="t('vault.apiKeyPlaceholder')"
-          />
+          <label>{{ t("vault.apiKey") }}</label>
+          <input v-model="apiKey" type="password" :placeholder="t('vault.apiKeyPlaceholder')" />
         </div>
 
         <template v-else-if="credentialType === 'secret_pair'">
           <div class="form-group">
-            <label>{{ t('vault.secretId') }}</label>
+            <label>{{ t("vault.secretId") }}</label>
             <input v-model="secretId" type="text" placeholder="AKIA..." />
           </div>
           <div class="form-group">
-            <label>{{ t('vault.secretKey') }}</label>
+            <label>{{ t("vault.secretKey") }}</label>
             <input v-model="secretKey" type="password" placeholder="..." />
           </div>
         </template>
 
         <template v-else-if="credentialType === 'user_password'">
           <div class="form-group">
-            <label>{{ t('vault.username') }}</label>
+            <label>{{ t("vault.username") }}</label>
             <input v-model="username" type="text" placeholder="admin@example.com" />
           </div>
           <div class="form-group">
-            <label>{{ t('vault.password') }}</label>
+            <label>{{ t("vault.password") }}</label>
             <input v-model="password" type="password" placeholder="••••••••" />
           </div>
           <div class="form-group">
-            <label>{{ t('vault.websiteUrl') }}</label>
+            <label>{{ t("vault.websiteUrl") }}</label>
             <input v-model="websiteUrl" type="url" placeholder="https://example.com/login" />
           </div>
         </template>
@@ -242,24 +245,15 @@ function handleSave() {
         <!-- Custom Fields & Notes -->
         <div class="custom-fields-section">
           <div class="section-title">
-            <span>{{ t('vault.customFields') }}</span>
+            <span>{{ t("vault.customFields") }}</span>
             <button type="button" class="add-field-btn" @click.stop.prevent="openAddFieldModal">
               <Plus :size="14" />
-              <span>{{ t('vault.addCustomField') }}</span>
+              <span>{{ t("vault.addCustomField") }}</span>
             </button>
           </div>
 
-          <div
-            v-for="(cf, idx) in customFields"
-            :key="idx"
-            class="custom-field-row"
-          >
-            <input
-              v-model="cf.key"
-              type="text"
-              :placeholder="t('vault.fieldName')"
-              class="flex-1"
-            />
+          <div v-for="(cf, idx) in customFields" :key="idx" class="custom-field-row">
+            <input v-model="cf.key" type="text" :placeholder="t('vault.fieldName')" class="flex-1" />
             <div class="custom-val-wrapper flex-2">
               <input
                 v-model="cf.value"
@@ -270,8 +264,8 @@ function handleSave() {
                 v-if="cf.type === 'password'"
                 type="button"
                 class="eye-btn"
-                @click="toggleCfVisibility(idx)"
                 :title="cfVisibility[idx] ? t('auth.hidePassword') : t('auth.showPassword')"
+                @click="toggleCfVisibility(idx)"
               >
                 <EyeOff v-if="cfVisibility[idx]" :size="14" />
                 <Eye v-else :size="14" />
@@ -284,77 +278,80 @@ function handleSave() {
         </div>
 
         <div class="form-group">
-          <label>{{ t('vault.notes') }}</label>
-          <textarea
-            v-model="notes"
-            rows="3"
-            :placeholder="t('vault.notesPlaceholder')"
-          ></textarea>
+          <label>{{ t("vault.notes") }}</label>
+          <textarea v-model="notes" rows="3" :placeholder="t('vault.notesPlaceholder')"></textarea>
         </div>
       </div>
 
       <div class="modal-footer">
         <button class="btn-secondary" @click="$emit('close')">
-          {{ t('common.cancel') }}
+          {{ t("common.cancel") }}
         </button>
         <button class="btn-primary" :disabled="saving" @click="handleSave">
-          {{ t('common.save') }}
+          {{ t("common.save") }}
         </button>
       </div>
     </div>
   </div>
 
-  <!-- 添加字段 弹窗 -->
-  <Teleport to="body">
-    <div v-if="showAddFieldModal" class="add-field-modal-overlay" @click.self="closeAddFieldModal">
-      <div class="add-field-modal-card">
-        <div class="add-field-header">
-          <h4>{{ t('vault.addFieldTitle') }}</h4>
-          <button class="close-btn" @click="closeAddFieldModal">
-            <X :size="18" />
-          </button>
-        </div>
+  <!-- 添加字段 原生模态弹窗 -->
+  <dialog ref="addFieldDialogRef" class="native-modal" :aria-labelledby="addFieldTitleId" :closedby="addFieldClosedBy">
+    <div v-if="showAddFieldModal" class="add-field-modal-card">
+      <div class="add-field-header">
+        <h4 :id="addFieldTitleId">{{ t("vault.addFieldTitle") }}</h4>
+        <button type="button" class="close-btn" :aria-label="t('common.close')" @click="closeAddFieldModal">
+          <X :size="18" aria-hidden="true" />
+        </button>
+      </div>
 
-        <div class="add-field-body">
-          <div class="form-group">
-            <label>{{ t('vault.fieldType') }}</label>
-            <select v-model="newFieldType">
-              <option value="text">{{ t('vault.fieldTypeText') }}</option>
-              <option value="password">{{ t('vault.fieldTypePassword') }}</option>
-            </select>
-            <div class="field-hint">
-              {{ newFieldType === 'text' ? t('vault.fieldTypeTextHint') : t('vault.fieldTypePasswordHint') }}
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>{{ t('vault.fieldLabel') }} <span class="required-star">*</span></label>
-            <input
-              ref="fieldLabelInput"
-              v-model="newFieldLabel"
-              type="text"
-              :placeholder="t('vault.fieldLabelPlaceholder')"
-              @keyup.enter="confirmAddField"
-            />
+      <div class="add-field-body">
+        <div class="form-group">
+          <label>{{ t("vault.fieldType") }}</label>
+          <select v-model="newFieldType">
+            <option value="text">{{ t("vault.fieldTypeText") }}</option>
+            <option value="password">{{ t("vault.fieldTypePassword") }}</option>
+          </select>
+          <div class="field-hint">
+            {{ newFieldType === "text" ? t("vault.fieldTypeTextHint") : t("vault.fieldTypePasswordHint") }}
           </div>
         </div>
 
-        <div class="add-field-footer">
-          <button class="btn-primary-sm" :disabled="!newFieldLabel.trim()" @click="confirmAddField">
-            {{ t('vault.add') }}
-          </button>
-          <button class="btn-secondary-sm" @click="closeAddFieldModal">
-            {{ t('common.cancel') }}
-          </button>
+        <div class="form-group">
+          <label>{{ t("vault.fieldLabel") }} <span class="required-star">*</span></label>
+          <input
+            ref="fieldLabelInput"
+            v-model="newFieldLabel"
+            type="text"
+            :placeholder="t('vault.fieldLabelPlaceholder')"
+            @keyup.enter="confirmAddField"
+          />
         </div>
       </div>
+
+      <div class="add-field-footer">
+        <button type="button" class="btn-primary-sm" :disabled="!newFieldLabel.trim()" @click="confirmAddField">
+          {{ t("vault.add") }}
+        </button>
+        <button type="button" class="btn-secondary-sm" @click="closeAddFieldModal">
+          {{ t("common.cancel") }}
+        </button>
+      </div>
     </div>
-  </Teleport>
+  </dialog>
 </template>
 
 <style scoped>
-.library-editor { min-width: 0; width: 100%; }
-.editor-card { color: var(--text-primary); background: transparent; display: flex; flex-direction: column; width: 100%; }
+.library-editor {
+  min-width: 0;
+  width: 100%;
+}
+.editor-card {
+  color: var(--text-primary);
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
 .modal-header {
   padding: 0 0 16px;
   border-bottom: 1px solid var(--border-subtle);

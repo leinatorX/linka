@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { Check, ChevronDown, FileText, Link, SquareTerminal, Tag, Video, X } from "@lucide/vue";
-import { computed } from "vue";
+import type { Directive } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AssistantUiMessage } from "../../composables/useAssistant";
-import { renderAssistantMarkdown } from "../../utils/markdown";
+import { renderAssistantMarkdownToElement } from "../../utils/markdown";
 import { parseRichTextSegments, type RichTextSegment } from "./assistantRichText";
 import type { SlashCommandItem } from "./AssistantPanel.vue";
 
@@ -19,12 +19,19 @@ const emit = defineEmits<{
   previewImage: [url: string];
 }>();
 const { t } = useI18n();
-const renderedMessages = computed(() =>
-  props.assistantMessages.map((message) => ({
-    ...message,
-    html: message.role === "assistant" ? renderAssistantMarkdown(message.text) : ""
-  }))
-);
+
+// 使用原生 setHTML() + 按需 DOMPurify 回退指令安全渲染 Markdown，替代 v-html
+const vSafeMarkdown: Directive<HTMLElement, string> = {
+  mounted(el, binding) {
+    void renderAssistantMarkdownToElement(el, binding.value ?? "");
+  },
+  updated(el, binding) {
+    if (binding.value !== binding.oldValue) {
+      void renderAssistantMarkdownToElement(el, binding.value ?? "");
+    }
+  }
+};
+
 function formatFileSize(size: number) {
   if (size < 1024 * 1024) return `${Math.max(1, Math.round(size / 1024))} KB`;
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
@@ -40,7 +47,7 @@ function segments(text: string): RichTextSegment[] {
       <div class="welcome-avatar"><img src="/assistant-bot.png" alt="Linka AI" /></div>
       <h3>{{ t("assistant.welcome") }}</h3>
     </div>
-    <div v-for="(message, index) in renderedMessages" :key="index" class="message" :class="message.role">
+    <div v-for="(message, index) in assistantMessages" :key="index" class="message" :class="message.role">
       <div class="message-content">
         <div v-if="message.reasoning" class="message-reasoning" :class="{ collapsed: message.reasoningCollapsed }">
           <button class="message-reasoning-toggle" type="button" @click="emit('toggleReasoningCollapsed', index)">
@@ -65,10 +72,11 @@ function segments(text: string): RichTextSegment[] {
             ><span class="assistant-waiting-dot"></span>
           </template>
         </div>
+        <!-- 通过 v-safe-markdown 使用原生 setHTML() 或按需 DOMPurify 安全写入，彻底移除 v-html -->
         <div
           v-else-if="message.role === 'assistant' && (message.text || !message.reasoning)"
+          v-safe-markdown="message.text"
           class="markdown-body"
-          v-html="message.html || message.text"
         ></div>
         <p v-else-if="message.text || !message.reasoning">
           <template v-for="(seg, i) in segments(message.text)" :key="i">

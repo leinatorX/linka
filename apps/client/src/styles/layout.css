@@ -744,6 +744,19 @@
   text-overflow: ellipsis;
 }
 
+/* 拉伸书签标题链接覆盖整张卡片，既保持整卡点击体验，又提供原生 <a> 语义与键盘聚焦 */
+.bookmark-card-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.bookmark-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
 .domain-line {
   display: flex;
   align-items: center;
@@ -783,6 +796,7 @@
   position: absolute;
   bottom: 12px;
   right: 14px;
+  z-index: 2;
   display: flex;
   flex-direction: row;
   gap: 6px;

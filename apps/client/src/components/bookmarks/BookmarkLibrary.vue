@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Archive, Bot, Edit2, ExternalLink, Pin, Trash2 } from "@lucide/vue";
-import { RouterLink } from "vue-router";
+import { Archive, Bot, Edit2, Pin, Trash2 } from "@lucide/vue";
+import { ref } from "vue";
 import { useI18n } from "vue-i18n";
+import ConfirmDialog from "../common/ConfirmDialog.vue";
 import type { Bookmark, Category } from "../../types";
 
 defineProps<{
@@ -25,17 +26,21 @@ function getFallbackIconText(bookmark: Bookmark) {
 }
 
 const { t } = useI18n();
+const pendingDeleteBookmark = ref<Bookmark | null>(null);
 
 function confirmDelete(bookmark: Bookmark) {
-  if (window.confirm(t("library.deleteConfirm"))) {
-    emit("removeBookmark", bookmark);
-  }
+  pendingDeleteBookmark.value = bookmark;
 }
 
-function openUrl(url: string) {
-  if (url) {
-    window.open(url, "_blank", "noopener,noreferrer");
+function handleConfirmDelete() {
+  if (pendingDeleteBookmark.value) {
+    emit("removeBookmark", pendingDeleteBookmark.value);
   }
+  pendingDeleteBookmark.value = null;
+}
+
+function handleCancelDelete() {
+  pendingDeleteBookmark.value = null;
 }
 </script>
 
@@ -48,8 +53,7 @@ function openUrl(url: string) {
           v-for="(bookmark, index) in bookmarks"
           :key="bookmark.id"
           class="bookmark-card"
-          :style="{ '--stagger-delay': `${Math.min(index * 0.025, 0.35)}s`, cursor: 'pointer' }"
-          @click="openUrl(bookmark.url)"
+          :style="{ '--stagger-delay': `${Math.min(index * 0.025, 0.35)}s` }"
         >
           <div class="card-header">
             <div
@@ -60,12 +64,28 @@ function openUrl(url: string) {
                 v-if="bookmark.faviconUrl && !failedIconIds.has(bookmark.id)"
                 :src="bookmark.faviconUrl"
                 alt=""
+                width="32"
+                height="32"
+                loading="lazy"
+                decoding="async"
                 @error="$emit('markIconFailed', bookmark.id)"
               />
               <span v-else>{{ getFallbackIconText(bookmark) }}</span>
             </div>
             <div class="card-title-wrap">
-              <h2>{{ bookmark.title }}</h2>
+              <h2>
+                <!-- 使用语义化链接并借伪元素铺满卡片，兼顾整卡点击、键盘聚焦与右键新标签打开 -->
+                <a
+                  v-if="bookmark.url"
+                  class="bookmark-card-link"
+                  :href="bookmark.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {{ bookmark.title }}
+                </a>
+                <template v-else>{{ bookmark.title }}</template>
+              </h2>
               <div class="domain-line">
                 <span>{{ bookmark.domain }}</span>
                 <span v-if="bookmark.category" class="category-badge">{{ bookmark.category }}</span>
@@ -77,33 +97,42 @@ function openUrl(url: string) {
 
           <div class="card-actions-overlay">
             <button
+              type="button"
               class="icon-action secondary-action"
               :class="{ selected: bookmark.pinned }"
               :title="t('library.pin')"
+              :aria-label="`${t('library.pin')} ${bookmark.title}`"
+              :aria-pressed="bookmark.pinned"
               @click.stop="$emit('togglePinned', bookmark)"
             >
-              <Pin :size="16" />
+              <Pin :size="16" aria-hidden="true" />
             </button>
             <button
+              type="button"
               class="icon-action secondary-action"
               :title="t('library.edit')"
+              :aria-label="`${t('library.edit')} ${bookmark.title}`"
               @click.stop="$emit('editBookmark', bookmark)"
             >
-              <Edit2 :size="16" />
+              <Edit2 :size="16" aria-hidden="true" />
             </button>
             <button
+              type="button"
               class="icon-action secondary-action"
               :title="showArchived ? t('library.restore') : t('library.archive')"
+              :aria-label="`${showArchived ? t('library.restore') : t('library.archive')} ${bookmark.title}`"
               @click.stop="$emit('toggleArchived', bookmark)"
             >
-              <Archive :size="16" />
+              <Archive :size="16" aria-hidden="true" />
             </button>
             <button
+              type="button"
               class="icon-action secondary-action danger"
               :title="t('library.delete')"
+              :aria-label="`${t('library.delete')} ${bookmark.title}`"
               @click.stop.prevent="confirmDelete(bookmark)"
             >
-              <Trash2 :size="16" />
+              <Trash2 :size="16" aria-hidden="true" />
             </button>
           </div>
         </article>
@@ -115,5 +144,13 @@ function openUrl(url: string) {
         <p>{{ selectedCategory === "首页" ? t("library.emptyHomeDesc") : t("library.emptyCategoryDesc") }}</p>
       </div>
     </section>
+    <ConfirmDialog
+      :visible="Boolean(pendingDeleteBookmark)"
+      :title="t('library.delete')"
+      :message="t('library.deleteConfirm')"
+      :confirm-text="t('common.delete')"
+      @confirm="handleConfirmDelete"
+      @cancel="handleCancelDelete"
+    />
   </template>
 </template>

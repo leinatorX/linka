@@ -20,6 +20,7 @@ export default {
   common: {
     save: "Save",
     cancel: "Cancel",
+    close: "Close",
     confirm: "Confirm",
     delete: "Delete",
     edit: "Edit",
@@ -43,6 +44,7 @@ export default {
     force: {
       desc: "This account is still using the default password. Please set a new one.",
       notice: "For your security, you must change the default password before continuing to use Linka.",
+      defaultPasswordHint: "The default password is linka123456 (or your custom LINKA_DEFAULT_PASSWORD if configured).",
       currentPassword: "Current password",
       currentPlaceholder: "Enter the default password",
       newPassword: "New password",
@@ -53,7 +55,8 @@ export default {
       newRequired: "Please enter a new password.",
       mismatch: "The two new passwords do not match.",
       tooShort: "The new password must be at least 6 characters.",
-      submit: "Set new password"
+      submit: "Set new password",
+      logout: "Sign out"
     }
   },
   settings: {
@@ -200,7 +203,22 @@ export default {
       save: "Save",
       confirmDelete: "Confirm Deletion",
       deleteWarning:
-        "Are you sure you want to delete this provider? All related model configurations and API keys will be cleared. This action cannot be undone."
+        "Are you sure you want to delete this provider? All related model configurations and API keys will be cleared. This action cannot be undone.",
+      searchPlaceholder: "Search provider name or base URL...",
+      listSubtitle: "Select a provider to configure its API key and models, or drag handles to reorder.",
+      backToList: "Back to list",
+      tabConnections: "Connection",
+      tabModels: "Models",
+      testing: "Testing...",
+      connectionOk: "Connection OK",
+      emptyFiltered: "No matching providers",
+      clearSearch: "Clear search",
+      emptyModels: 'No models yet. Click "Add Model" above.',
+      catalogTitle: "Add Provider",
+      catalogSubtitle: "Pick a preset with pre-filled endpoint and models, or add a custom compatible provider.",
+      catalogGroupCommon: "Popular Providers",
+      catalogGroupCustom: "Custom Compatible Protocols",
+      catalogAddedHint: "Already added, click to configure"
     }
   },
   assistant: {

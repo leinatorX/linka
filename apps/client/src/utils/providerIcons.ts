@@ -46,13 +46,43 @@ const BRAND_ICON_MAP: Record<string, string> = {
   cursor: "cursor"
 };
 
-export function getAvatarStyle(provider: Pick<AiProviderConfig, "id" | "name">) {
+function resolveBrandSlug(provider: Pick<AiProviderConfig, "id" | "name">): string | null {
   const nameKey = provider.name.trim().toLowerCase();
-  return PROVIDER_GRADIENTS[nameKey] ?? PROVIDER_GRADIENTS[provider.id] ?? "background: linear-gradient(135deg, #6b7280 0%, #4b5563 100%);";
+  const idKey = provider.id.trim().toLowerCase();
+  const direct = BRAND_ICON_MAP[nameKey] ?? BRAND_ICON_MAP[idKey];
+  if (direct) return direct;
+
+  // 兼容带后缀的预设/实例 ID（如 minimax-global、custom-openai-xxx）与中文名称
+  const combined = `${idKey} ${nameKey}`;
+  if (combined.includes("deepseek")) return "deepseek";
+  if (combined.includes("minimax")) return "minimax";
+  if (combined.includes("anthropic") || combined.includes("claude")) return "anthropic";
+  if (combined.includes("openai") || combined.includes("gpt")) return "openai";
+  if (combined.includes("zhipu") || combined.includes("glm") || combined.includes("智谱")) return "zhipu";
+  if (combined.includes("moonshot") || combined.includes("kimi")) return "moonshot";
+  if (combined.includes("qwen") || combined.includes("通义")) return "qwen";
+  if (combined.includes("doubao") || combined.includes("豆包") || combined.includes("火山")) return "doubao";
+  if (combined.includes("gemini")) return "gemini";
+  if (combined.includes("grok")) return "grok";
+  if (combined.includes("mimo") || combined.includes("小米")) return "xiaomimimo";
+  if (combined.includes("mistral")) return "mistral";
+  if (combined.includes("cohere")) return "cohere";
+  if (combined.includes("perplexity")) return "perplexity";
+  return null;
+}
+
+export function getAvatarStyle(provider: Pick<AiProviderConfig, "id" | "name">) {
+  const slug = resolveBrandSlug(provider);
+  const nameKey = provider.name.trim().toLowerCase();
+  return (
+    PROVIDER_GRADIENTS[nameKey] ??
+    PROVIDER_GRADIENTS[provider.id] ??
+    (slug ? PROVIDER_GRADIENTS[slug] : undefined) ??
+    "background: linear-gradient(135deg, #6b7280 0%, #4b5563 100%);"
+  );
 }
 
 export function getProviderIconUrl(provider: Pick<AiProviderConfig, "id" | "name">): string | null {
-  const nameKey = provider.name.trim().toLowerCase();
-  const slug = BRAND_ICON_MAP[nameKey] ?? BRAND_ICON_MAP[provider.id];
+  const slug = resolveBrandSlug(provider);
   return slug ? `/provider-icons/${slug}.svg` : null;
 }

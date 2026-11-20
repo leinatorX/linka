@@ -130,7 +130,7 @@ export function useAssistant(options: UseAssistantOptions) {
     assistantHistoryOpen.value = false;
     assistantHistoryManage.value = false;
     // 空会话同样交给欢迎页展示，不写入占位气泡。
-    assistantMessages.value = [...result.messages].reverse().map((message) => ({
+    assistantMessages.value = result.messages.toReversed().map((message) => ({
       role: message.role,
       text: message.content,
       attachments: message.attachments

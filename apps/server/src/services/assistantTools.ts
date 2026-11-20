@@ -41,8 +41,12 @@ function isRealCategoryName(value: string) {
   return Boolean(value && !/^(首页|全部|所有|未指定)$/.test(value));
 }
 
-function pickCategoryFromMessage(message: string, context?: AssistantToolContext) {
-  return listCategories(ownerId(context)).find((category) => message.includes(category.name))?.name;
+// 必传 context 参数，防止调用方漏传导致缺少当前用户上下文；未带 userId 时安全降级为空。
+function pickCategoryFromMessage(message: string, context: AssistantToolContext | undefined) {
+  if (!context?.userId) {
+    return undefined;
+  }
+  return listCategories(context.userId).find((category) => message.includes(category.name))?.name;
 }
 
 function pickDefaultCategory(message: string, context?: AssistantToolContext) {
@@ -90,7 +94,7 @@ function pickRecentBookmarkFromHistory(context?: AssistantToolContext) {
 function pickRecentCategoryFromHistory(context?: AssistantToolContext) {
   const history = context?.history ?? [];
   for (const item of [...history].reverse()) {
-    const category = pickCategoryFromMessage(item.content);
+    const category = pickCategoryFromMessage(item.content, context);
     if (category) {
       return category;
     }
@@ -245,7 +249,7 @@ export function inferAssistantToolPlan(message: string, context?: AssistantToolC
   const url = extractFirstUrl(message);
   if (!url || !isValidUrl(url)) {
     const category =
-      pickCategoryFromMessage(message) ||
+      pickCategoryFromMessage(message, context) ||
       (isAffirmativeReply(message) ? pickRecentCategoryFromHistory(context) : undefined);
     const bookmark = pickRecentBookmarkFromHistory(context);
     if (category && bookmark && (isMoveToCategoryIntent(message) || isAffirmativeReply(message))) {

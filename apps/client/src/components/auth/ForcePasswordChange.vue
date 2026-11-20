@@ -1,27 +1,44 @@
 <script setup lang="ts">
 // 强制改密页面：账号仍在使用初始口令时展示，完成改密前无法进入主界面。
-import { Eye, EyeOff, Loader2, ShieldAlert } from "@lucide/vue";
-import { ref } from "vue";
+import { Eye, EyeOff, Loader2, LogOut, ShieldAlert } from "@lucide/vue";
+import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-defineProps<{
-  username: string;
-  message: string;
-  isSaving: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    username: string;
+    message: string;
+    isSaving: boolean;
+    initialCurrentPassword?: string;
+  }>(),
+  {
+    initialCurrentPassword: ""
+  }
+);
 
 const emit = defineEmits<{
   submit: [payload: { currentPassword: string; newPassword: string }];
+  logout: [];
 }>();
 
 const { t } = useI18n();
 
-const currentPassword = ref("");
+const currentPassword = ref(props.initialCurrentPassword);
 const newPassword = ref("");
 const confirmPassword = ref("");
 const showCurrent = ref(false);
 const showNew = ref(false);
 const localError = ref("");
+
+// 登录页刚验证通过进入强制改密时，自动回填内存中的当前密码
+watch(
+  () => props.initialCurrentPassword,
+  (val) => {
+    if (val && !currentPassword.value) {
+      currentPassword.value = val;
+    }
+  }
+);
 
 function handleSubmit() {
   localError.value = "";
@@ -67,8 +84,8 @@ function handleSubmit() {
       </div>
 
       <div class="login-defaults">
-        <ShieldAlert :size="16" />
-        <span>{{ t("auth.force.notice") }}</span>
+        <ShieldAlert :size="16" aria-hidden="true" />
+        <span>{{ t("auth.force.notice") }} {{ t("auth.force.defaultPasswordHint") }}</span>
       </div>
 
       <form class="login-form" @submit.prevent="handleSubmit">
@@ -88,10 +105,12 @@ function handleSubmit() {
             <button
               type="button"
               :title="showCurrent ? t('auth.hidePassword') : t('auth.showPassword')"
+              :aria-label="showCurrent ? t('auth.hidePassword') : t('auth.showPassword')"
+              :aria-pressed="showCurrent"
               @click="showCurrent = !showCurrent"
             >
-              <EyeOff v-if="showCurrent" :size="16" />
-              <Eye v-else :size="16" />
+              <EyeOff v-if="showCurrent" :size="16" aria-hidden="true" />
+              <Eye v-else :size="16" aria-hidden="true" />
             </button>
           </div>
         </label>
@@ -107,10 +126,12 @@ function handleSubmit() {
             <button
               type="button"
               :title="showNew ? t('auth.hidePassword') : t('auth.showPassword')"
+              :aria-label="showNew ? t('auth.hidePassword') : t('auth.showPassword')"
+              :aria-pressed="showNew"
               @click="showNew = !showNew"
             >
-              <EyeOff v-if="showNew" :size="16" />
-              <Eye v-else :size="16" />
+              <EyeOff v-if="showNew" :size="16" aria-hidden="true" />
+              <Eye v-else :size="16" aria-hidden="true" />
             </button>
           </div>
         </label>
@@ -125,9 +146,13 @@ function handleSubmit() {
         </label>
 
         <button class="btn-primary login-submit" :disabled="isSaving" type="submit">
-          <Loader2 v-if="isSaving" class="spin" :size="18" />
-          <ShieldAlert v-else :size="18" />
+          <Loader2 v-if="isSaving" class="spin" :size="18" aria-hidden="true" />
+          <ShieldAlert v-else :size="18" aria-hidden="true" />
           <span>{{ t("auth.force.submit") }}</span>
+        </button>
+        <button class="btn-secondary login-submit" :disabled="isSaving" type="button" @click="emit('logout')">
+          <LogOut :size="16" aria-hidden="true" />
+          <span>{{ t("auth.force.logout") }}</span>
         </button>
         <p v-if="localError" class="login-message">{{ localError }}</p>
         <p v-else-if="message" class="login-message">{{ message }}</p>

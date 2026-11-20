@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap');
-
 :root {
   /* 默认（暗黑模式）变量 */
   color-scheme: dark;
@@ -92,8 +90,24 @@ body {
 
 button, input, textarea, select {
   font: inherit;
-  outline: none;
   border: none;
+}
+
+/* 保留键盘导航可见焦点指示器（满足 WCAG 2.4.7 / 1.4.11），避免鼠标点击产生多余外框 */
+:where(a:any-link, button, input, textarea, select, summary, [tabindex]):focus:not(:focus-visible) {
+  outline: none;
+}
+
+:where(a:any-link, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :where(a:any-link, button, input, textarea, select, summary, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 button {

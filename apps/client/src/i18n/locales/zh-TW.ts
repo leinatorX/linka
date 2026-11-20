@@ -20,6 +20,7 @@ export default {
   common: {
     save: "儲存",
     cancel: "取消",
+    close: "關閉",
     confirm: "確認",
     delete: "刪除",
     edit: "編輯",
@@ -42,6 +43,7 @@ export default {
     force: {
       desc: "當前帳號仍在使用初始密碼，請先設定新密碼。",
       notice: "為了帳號安全，必須修改初始密碼後才能繼續使用 Linka。",
+      defaultPasswordHint: "預設初始密碼為 linka123456（若部署時設定了 LINKA_DEFAULT_PASSWORD，請使用設定值）。",
       currentPassword: "目前密碼",
       currentPlaceholder: "請輸入初始密碼",
       newPassword: "新密碼",
@@ -52,7 +54,8 @@ export default {
       newRequired: "請輸入新密碼。",
       mismatch: "兩次輸入的新密碼不一致。",
       tooShort: "新密碼至少需要 6 碼。",
-      submit: "設定新密碼"
+      submit: "設定新密碼",
+      logout: "登出"
     }
   },
   settings: {
@@ -197,7 +200,22 @@ export default {
       cancel: "取消",
       save: "儲存",
       confirmDelete: "確認刪除",
-      deleteWarning: "確定要刪除該供應商嗎？刪除後所有相關的模型設定和 API 金鑰將被清除，此操作無法復原。"
+      deleteWarning: "確定要刪除該供應商嗎？刪除後所有相關的模型設定和 API 金鑰將被清除，此操作無法復原。",
+      searchPlaceholder: "搜尋服務商名稱或介面網址...",
+      listSubtitle: "點擊服務商設定 API 金鑰與模型，拖曳手把調整優先順序。",
+      backToList: "返回清單",
+      tabConnections: "連線與參數",
+      tabModels: "模型管理",
+      testing: "測試中...",
+      connectionOk: "連線正常",
+      emptyFiltered: "沒有符合的服務商",
+      clearSearch: "清空搜尋",
+      emptyModels: "暫無模型，請點擊右上角「新增模型」。",
+      catalogTitle: "新增服務商",
+      catalogSubtitle: "選擇常用預設一鍵帶入官方端點與常用模型，或新增自訂相容協定。",
+      catalogGroupCommon: "常用服務商",
+      catalogGroupCustom: "自訂相容協定",
+      catalogAddedHint: "已新增，點擊直接開啟設定"
     }
   },
   assistant: {

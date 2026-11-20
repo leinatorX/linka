@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Check, Pencil, Search, Trash2, X } from "@lucide/vue";
+import { ref } from "vue";
 import { useI18n } from "vue-i18n";
+import ConfirmDialog from "../common/ConfirmDialog.vue";
 import type { AssistantConversation } from "../../types";
 
 defineProps<{
@@ -39,9 +41,18 @@ function saveEditingConversation() {
   emit("renameAssistantConversation", editingConversationId.value, title);
   cancelEditingConversation();
 }
+const pendingDeleteConversation = ref<AssistantConversation | null>(null);
 function removeHistoryConversation(conversation: AssistantConversation) {
-  if (!window.confirm(`删除历史记录“${conversation.title}”？`)) return;
-  emit("removeAssistantConversation", conversation.id);
+  pendingDeleteConversation.value = conversation;
+}
+function handleConfirmDeleteConversation() {
+  if (pendingDeleteConversation.value) {
+    emit("removeAssistantConversation", pendingDeleteConversation.value.id);
+  }
+  pendingDeleteConversation.value = null;
+}
+function handleCancelDeleteConversation() {
+  pendingDeleteConversation.value = null;
 }
 </script>
 <template>
@@ -132,5 +143,13 @@ function removeHistoryConversation(conversation: AssistantConversation) {
         {{ t("assistant.batchDelete") }}
       </button>
     </div>
+    <ConfirmDialog
+      :visible="Boolean(pendingDeleteConversation)"
+      :title="t('common.delete')"
+      :message="pendingDeleteConversation ? `删除历史记录“${pendingDeleteConversation.title}”？` : ''"
+      :confirm-text="t('common.delete')"
+      @confirm="handleConfirmDeleteConversation"
+      @cancel="handleCancelDeleteConversation"
+    />
   </div>
 </template>

@@ -282,25 +282,36 @@
   flex-direction: column-reverse;
   gap: 28px;
   scrollbar-width: thin;
-  /* for Firefox */
-  scrollbar-color: transparent transparent;
+  /* 使用可见半透明滚动条拇指，避免 transparent 导致标准浏览器下滚动条彻底隐身 */
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
 }
 
-.message-list::-webkit-scrollbar {
-  width: 4px;
+:root.light-theme .message-list {
+  scrollbar-color: rgba(0, 0, 0, 0.16) transparent;
 }
 
-.message-list::-webkit-scrollbar-track {
-  background: transparent;
-}
+/* 仅在不支持标准 scrollbar-color 的浏览器回退到 WebKit 伪元素 */
+@supports not (scrollbar-color: auto) {
+  .message-list {
+    scrollbar-width: auto;
+  }
 
-.message-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 4px;
-}
+  .message-list::-webkit-scrollbar {
+    width: 4px;
+  }
 
-.message-list:hover::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
+  .message-list::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .message-list::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 4px;
+  }
+
+  .message-list:hover::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.24);
+  }
 }
 
 /* 空会话欢迎页：在消息流中央显示机器人头像与问候语。 */

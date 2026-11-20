@@ -52,6 +52,7 @@ const {
   authUser,
   loginUsername,
   loginPassword,
+  pendingCurrentPassword,
   rememberUsername,
   autoLogin,
   loginMessage,
@@ -361,7 +362,9 @@ onUnmounted(() => {
     :username="authUser.username"
     :message="accountMessage"
     :is-saving="isAccountSaving"
+    :initial-current-password="pendingCurrentPassword"
     @submit="handleForcePasswordChange"
+    @logout="signOut"
   />
 
   <div v-else class="app-container">
@@ -429,6 +432,8 @@ onUnmounted(() => {
           :revealing-api-key-provider-ids="revealingApiKeyProviderIds"
           :testing-model-id="testingModelId"
           :model-test-results="modelTestResults"
+          :test-status="testStatus"
+          :test-message="testMessage"
           :last-saved-time="lastSavedTime"
           :is-api-key-revealed="isApiKeyRevealed"
           @select-ai-provider="selectAiProvider"
@@ -436,6 +441,7 @@ onUnmounted(() => {
           @remove-ai-provider="removeAiProvider"
           @toggle-reveal-api-key="toggleRevealApiKey"
           @copy-api-key-value="copyApiKeyValue"
+          @test-provider-connection="testProviderConnection"
           @open-add-ai-model-modal="openAddAiModelModal"
           @open-edit-ai-model-modal="openEditAiModelModal"
           @remove-ai-model="removeAiModel"

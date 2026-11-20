@@ -15,6 +15,10 @@
       } catch (e) {}
     </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- 预连接 Google Fonts 并通过 HTML 链路并行加载，避免 CSS @import 造成串行渲染阻塞 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" />
     <title>Linka</title>
   </head>
   <body>

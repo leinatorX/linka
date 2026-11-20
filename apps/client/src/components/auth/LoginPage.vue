@@ -31,27 +31,38 @@ const { t } = useI18n();
         </div>
         <div>
           <h1>Linka</h1>
-          <p>{{ t('auth.loginDesc') }}</p>
+          <p>{{ t("auth.loginDesc") }}</p>
         </div>
       </div>
 
       <div class="login-defaults">
         <LockKeyhole :size="16" />
-        <span>{{ t('auth.defaultAccountHint') }}</span>
+        <span>{{ t("auth.defaultAccountHint") }}</span>
       </div>
 
       <form class="login-form" @submit.prevent="$emit('submit')">
         <label>
-          <span>{{ t('auth.username') }}</span>
+          <span>{{ t("auth.username") }}</span>
           <input v-model="username" autocomplete="username" placeholder="admin" />
         </label>
         <label>
-          <span>{{ t('auth.password') }}</span>
+          <span>{{ t("auth.password") }}</span>
           <div class="login-password-field">
-            <input v-model="password" :type="showPassword ? 'text' : 'password'" autocomplete="current-password" :placeholder="t('auth.passwordPlaceholder')" />
-            <button type="button" :title="showPassword ? t('auth.hidePassword') : t('auth.showPassword')" @click="showPassword = !showPassword">
-              <EyeOff v-if="showPassword" :size="16" />
-              <Eye v-else :size="16" />
+            <input
+              v-model="password"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="current-password"
+              :placeholder="t('auth.passwordPlaceholder')"
+            />
+            <button
+              type="button"
+              :title="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
+              :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
+              :aria-pressed="showPassword"
+              @click="showPassword = !showPassword"
+            >
+              <EyeOff v-if="showPassword" :size="16" aria-hidden="true" />
+              <Eye v-else :size="16" aria-hidden="true" />
             </button>
           </div>
         </label>
@@ -59,18 +70,18 @@ const { t } = useI18n();
         <div class="login-options">
           <label class="login-check">
             <input v-model="rememberUsername" type="checkbox" />
-            <span>{{ t('auth.rememberUsername') }}</span>
+            <span>{{ t("auth.rememberUsername") }}</span>
           </label>
           <label class="login-check">
             <input v-model="autoLogin" type="checkbox" />
-            <span>{{ t('auth.autoLogin') }}</span>
+            <span>{{ t("auth.autoLogin") }}</span>
           </label>
         </div>
 
         <button class="btn-primary login-submit" :disabled="isSaving" type="submit">
           <Loader2 v-if="isSaving" class="spin" :size="18" />
           <LockKeyhole v-else :size="18" />
-          <span>{{ t('auth.loginBtn') }}</span>
+          <span>{{ t("auth.loginBtn") }}</span>
         </button>
         <p v-if="message" class="login-message">{{ message }}</p>
       </form>

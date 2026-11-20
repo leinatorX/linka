@@ -187,14 +187,19 @@
   background: var(--bg-base);
 }
 
+/* 统一系统设置各分页的居中版心宽度（内容区净宽约 960px） */
 .settings-content-wrapper {
-  max-width: 100%;
+  max-width: 1040px;
   width: 100%;
   padding: 40px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+.settings-content-wrapper > section {
+  width: 100%;
 }
 
 .settings-mobile-header {

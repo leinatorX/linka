@@ -190,6 +190,48 @@
   }
 }
 
+/* 原生模态 <dialog> 样式：仅在 [open] 时启用布局，避免覆盖关闭态 */
+dialog.native-modal {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  overflow: visible;
+}
+
+dialog.native-modal[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: modalSlideUp var(--transition-spring);
+}
+
+/* 使用低权重 :where() 设置默认弹窗宽度，方便大尺寸业务弹窗按需覆盖 */
+:where(dialog.native-modal) .modal-card {
+  width: min(480px, calc(100vw - 48px));
+  animation: none;
+}
+
+/* 防止模态弹窗打开时滚轮/手势穿透到底层页面 */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(20px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  animation: modalFadeIn 0.25s ease-out;
+}
+
+:root.light-theme dialog::backdrop {
+  background: rgba(255, 255, 255, 0.28);
+}
+
 /* Add Bookmark Modal */
 .modal-overlay {
   position: fixed;
@@ -298,7 +340,7 @@
   padding: 0;
   margin: -1px;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
@@ -469,6 +511,21 @@
   gap: 12px;
   pointer-events: none;
   max-width: 400px;
+}
+
+/* 原生 popover="manual" 模式：清除默认边框与居中，仅在打开态展示 */
+.toast-container[popover] {
+  inset: 24px 24px auto auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  overflow: visible;
+  display: none;
+}
+
+.toast-container[popover]:popover-open {
+  display: flex;
 }
 
 .toast-item {

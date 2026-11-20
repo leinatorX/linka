@@ -20,6 +20,7 @@ export default {
   common: {
     save: "保存",
     cancel: "取消",
+    close: "关闭",
     confirm: "确认",
     delete: "删除",
     edit: "编辑",
@@ -42,6 +43,7 @@ export default {
     force: {
       desc: "当前账号仍在使用初始密码，请先设置新密码。",
       notice: "为了账号安全，必须修改初始密码后才能继续使用 Linka。",
+      defaultPasswordHint: "默认初始密码为 linka123456（若部署时设置了 LINKA_DEFAULT_PASSWORD，请使用配置值）。",
       currentPassword: "当前密码",
       currentPlaceholder: "请输入初始密码",
       newPassword: "新密码",
@@ -52,7 +54,8 @@ export default {
       newRequired: "请输入新密码。",
       mismatch: "两次输入的新密码不一致。",
       tooShort: "新密码至少需要 6 位。",
-      submit: "设置新密码"
+      submit: "设置新密码",
+      logout: "退出登录"
     }
   },
   settings: {
@@ -197,7 +200,22 @@ export default {
       cancel: "取消",
       save: "保存",
       confirmDelete: "确认删除",
-      deleteWarning: "确定要删除该供应商吗？删除后所有相关的模型配置和接口密钥将被清除，此操作无法撤销。"
+      deleteWarning: "确定要删除该供应商吗？删除后所有相关的模型配置和接口密钥将被清除，此操作无法撤销。",
+      searchPlaceholder: "搜索服务商名称或接口地址...",
+      listSubtitle: "点击服务商配置接口密钥与模型，拖拽手柄调整优先级顺序。",
+      backToList: "返回列表",
+      tabConnections: "连接与参数",
+      tabModels: "模型管理",
+      testing: "测试中...",
+      connectionOk: "连接正常",
+      emptyFiltered: "没有匹配的服务商",
+      clearSearch: "清空搜索",
+      emptyModels: "暂无模型，请点击右上角「添加模型」。",
+      catalogTitle: "添加服务商",
+      catalogSubtitle: "选择常用预设一键带入官方端点与常用模型，或添加自定义兼容协议。",
+      catalogGroupCommon: "常用服务商",
+      catalogGroupCustom: "自定义兼容协议",
+      catalogAddedHint: "已添加，点击直接打开配置"
     }
   },
   assistant: {

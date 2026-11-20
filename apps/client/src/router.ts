@@ -1,5 +1,6 @@
 import { nextTick } from "vue";
-import { START_LOCATION, createRouter, createWebHistory } from "vue-router";
+import { START_LOCATION, createRouter, createWebHistory, type RouteLocationNormalized } from "vue-router";
+import { i18n } from "./i18n";
 
 const EmptyRoute = { template: "<span />" };
 
@@ -23,10 +24,34 @@ function pageKeyOf(name: unknown): "vault" | "rules" | "settings" | "library" {
   return "library";
 }
 
+// 按当前路由同步浏览器标签页标题，满足 SPA 无障碍与多标签页辨识要求（唯一内容前置）。
+function updateDocumentTitle(route: RouteLocationNormalized) {
+  if (typeof document === "undefined") return;
+  const t = i18n.global.t;
+  if (route.name === "settings") {
+    document.title = `${t("settings.title")} | Linka`;
+    return;
+  }
+  if (route.name === "vault") {
+    document.title = `${t("vault.title")} | Linka`;
+    return;
+  }
+  if (route.name === "rules") {
+    document.title = `${t("agentRules.title")} | Linka`;
+    return;
+  }
+  if (route.name === "category" && typeof route.params.slug === "string" && route.params.slug) {
+    document.title = `${decodeURIComponent(route.params.slug)} | Linka`;
+    return;
+  }
+  document.title = "Linka";
+}
+
 // 页面级切换用 View Transitions 做整页动效：
 // 首次进入、同页切换、浏览器不支持、用户偏好减弱动态时直接更新 DOM；
 // 动画细节由 utilities.css 中的 ::view-transition-* 关键帧定义。
 router.afterEach((to, from) => {
+  updateDocumentTitle(to);
   if (from === START_LOCATION) return;
   if (pageKeyOf(to.name) === pageKeyOf(from.name)) return;
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;

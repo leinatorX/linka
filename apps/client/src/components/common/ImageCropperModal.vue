@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue';
-import Cropper from 'cropperjs';
-import 'cropperjs/dist/cropper.css';
-import { X } from '@lucide/vue';
-import { useI18n } from 'vue-i18n';
+import { ref, watch, onUnmounted, nextTick, useId } from "vue";
+import Cropper from "cropperjs";
+import "cropperjs/dist/cropper.css";
+import { X } from "@lucide/vue";
+import { useI18n } from "vue-i18n";
+import { useNativeDialog } from "../../composables/useNativeDialog";
 
 const props = defineProps<{
   imageUrl: string;
@@ -16,6 +17,14 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const titleId = useId();
+const dialogRef = ref<HTMLDialogElement | null>(null);
+const { closedByAttr } = useNativeDialog(
+  dialogRef,
+  () => props.isOpen,
+  () => emit("cancel"),
+  { lightDismiss: false }
+);
 const imageRef = ref<HTMLImageElement | null>(null);
 let cropper: Cropper | null = null;
 
@@ -26,8 +35,8 @@ const initCropper = () => {
   if (imageRef.value) {
     cropper = new Cropper(imageRef.value, {
       aspectRatio: 1, // Square crop for avatar
-      viewMode: 1,    // Restrict crop box to not exceed canvas
-      dragMode: 'move',
+      viewMode: 1, // Restrict crop box to not exceed canvas
+      dragMode: "move",
       autoCropArea: 0.8,
       restore: false,
       guides: true,
@@ -35,22 +44,25 @@ const initCropper = () => {
       highlight: false,
       cropBoxMovable: true,
       cropBoxResizable: true,
-      toggleDragModeOnDblclick: false,
+      toggleDragModeOnDblclick: false
     });
   }
 };
 
-watch(() => props.isOpen, async (newVal) => {
-  if (newVal) {
-    await nextTick();
-    initCropper();
-  } else {
-    if (cropper) {
-      cropper.destroy();
-      cropper = null;
+watch(
+  () => props.isOpen,
+  async (newVal) => {
+    if (newVal) {
+      await nextTick();
+      initCropper();
+    } else {
+      if (cropper) {
+        cropper.destroy();
+        cropper = null;
+      }
     }
   }
-});
+);
 
 onUnmounted(() => {
   if (cropper) {
@@ -63,39 +75,38 @@ const handleConfirm = () => {
     const canvas = cropper.getCroppedCanvas({
       maxWidth: 512,
       maxHeight: 512,
-      fillColor: '#fff',
+      fillColor: "#fff",
       imageSmoothingEnabled: true,
-      imageSmoothingQuality: 'high',
+      imageSmoothingQuality: "high"
     });
-    
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-    emit('crop', dataUrl);
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    emit("crop", dataUrl);
   }
 };
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="isOpen" class="cropper-modal-overlay">
-      <div class="cropper-modal-container">
-        <div class="cropper-modal-header">
-          <h3>裁剪头像</h3>
-          <button type="button" class="btn-close" @click="$emit('cancel')" title="取消">
-            <X :size="18" />
-          </button>
-        </div>
-        <div class="cropper-modal-body">
-          <div class="cropper-wrapper">
-            <img ref="imageRef" :src="imageUrl" alt="Crop target" />
-          </div>
-        </div>
-        <div class="cropper-modal-footer">
-          <button type="button" class="btn-secondary" @click="$emit('cancel')">取消</button>
-          <button type="button" class="btn-primary" @click="handleConfirm">确认裁剪</button>
+  <!-- 原生 <dialog> 通过 showModal() 进入 Top Layer，无需 Teleport -->
+  <dialog ref="dialogRef" class="native-modal" :aria-labelledby="titleId" :closedby="closedByAttr">
+    <div v-if="isOpen" class="cropper-modal-container">
+      <div class="cropper-modal-header">
+        <h3 :id="titleId">裁剪头像</h3>
+        <button type="button" class="btn-close" title="取消" aria-label="取消" @click="$emit('cancel')">
+          <X :size="18" aria-hidden="true" />
+        </button>
+      </div>
+      <div class="cropper-modal-body">
+        <div class="cropper-wrapper">
+          <img ref="imageRef" :src="imageUrl" alt="Crop target" />
         </div>
       </div>
+      <div class="cropper-modal-footer">
+        <button type="button" class="btn-secondary" @click="$emit('cancel')">取消</button>
+        <button type="button" class="btn-primary" @click="handleConfirm">确认裁剪</button>
+      </div>
     </div>
-  </Teleport>
+  </dialog>
 </template>
 
 <style scoped>

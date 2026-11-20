@@ -71,43 +71,57 @@ const DEFAULT_OPENAI_MODEL = config.openaiModel || "gpt-4.1-mini";
 
 const DEFAULT_AI_SETTINGS: AiSettings = {
   aiLanguage: "简体中文",
-  activeProviderId: "openai",
+  activeProviderId: "deepseek",
   providers: [
     {
-      id: "openai",
-      name: "OpenAI",
+      id: "deepseek",
+      name: "DeepSeek",
       apiFormat: "openai",
-      baseUrl: config.openaiBaseUrl,
+      baseUrl: "https://api.deepseek.com",
       apiKey: config.openaiApiKey,
       enabled: true,
       temperature: 0.2,
-      activeModelId: DEFAULT_OPENAI_MODEL,
+      activeModelId: "deepseek-chat",
       models: [
         {
-          id: DEFAULT_OPENAI_MODEL,
-          name: DEFAULT_OPENAI_MODEL,
-          maxTokens: 900,
+          id: "deepseek-chat",
+          name: "deepseek-chat",
+          maxTokens: 8192,
           enabled: true,
-          supportsVision: true
+          supportsVision: false
+        },
+        {
+          id: "deepseek-reasoner",
+          name: "deepseek-reasoner",
+          maxTokens: 8192,
+          enabled: true,
+          supportsVision: false
         }
       ]
     },
     {
-      id: "anthropic",
-      name: "Anthropic",
-      apiFormat: "anthropic",
-      baseUrl: "https://api.anthropic.com",
+      id: "minimax",
+      name: "MiniMax",
+      apiFormat: "openai",
+      baseUrl: "https://api.minimaxi.com/v1",
       apiKey: "",
-      enabled: false,
+      enabled: true,
       temperature: 0.2,
-      activeModelId: "claude-sonnet-4-5",
+      activeModelId: "MiniMax-M2.5",
       models: [
         {
-          id: "claude-sonnet-4-5",
-          name: "claude-sonnet-4-5",
-          maxTokens: 1000,
+          id: "MiniMax-M2.5",
+          name: "MiniMax-M2.5",
+          maxTokens: 8192,
           enabled: true,
-          supportsVision: true
+          supportsVision: false
+        },
+        {
+          id: "MiniMax-M2.5-highspeed",
+          name: "MiniMax-M2.5-highspeed",
+          maxTokens: 8192,
+          enabled: true,
+          supportsVision: false
         }
       ]
     }
@@ -161,16 +175,21 @@ function normalizeProvider(value: AiProviderConfigInput, fallback?: AiProviderCo
   const rawModels = Array.isArray(value.models) && value.models.length ? value.models : fallback?.models;
   // 模型名兜底：用 fallback 里第一个模型名，实在没有就用空字符串
   const fallbackModelName = fallback?.models?.[0]?.name ?? "";
-  const models = (rawModels?.length ? rawModels : [{ name: fallbackModelName }])
-    .map((model) => normalizeModel(model, fallbackModelName));
+  const models = (rawModels?.length ? rawModels : [{ name: fallbackModelName }]).map((model) =>
+    normalizeModel(model, fallbackModelName)
+  );
   const activeModelExists = models.some((model) => model.id === value.activeModelId);
-  const activeModelId = activeModelExists ? String(value.activeModelId) : models.find((model) => model.enabled)?.id ?? models[0].id;
+  const activeModelId = activeModelExists
+    ? String(value.activeModelId)
+    : (models.find((model) => model.enabled)?.id ?? models[0].id);
 
   return {
     id: normalizeId(value.id, fallback?.id ?? randomUUID()),
     name: String(value.name || fallback?.name || fallbackName).trim(),
     apiFormat,
-    baseUrl: String(value.baseUrl || fallback?.baseUrl || fallbackBaseUrl).trim().replace(/\/$/, ""),
+    baseUrl: String(value.baseUrl || fallback?.baseUrl || fallbackBaseUrl)
+      .trim()
+      .replace(/\/$/, ""),
     apiKey: String(value.apiKey ?? fallback?.apiKey ?? "").trim(),
     enabled: normalizeBoolean(value.enabled, fallback?.enabled ?? true),
     temperature: normalizeNumber(value.temperature, fallback?.temperature ?? 0.2, 0, 2),
@@ -217,13 +236,16 @@ function migrateLegacySettings(value: Record<string, unknown>): AiSettings | nul
 
 function normalizeSettings(value: AiSettingsInput): AiSettings {
   const fallbackById = new Map(DEFAULT_AI_SETTINGS.providers.map((provider) => [provider.id, provider]));
-  const rawProviders = Array.isArray(value.providers) && value.providers.length ? value.providers : DEFAULT_AI_SETTINGS.providers;
+  const rawProviders =
+    Array.isArray(value.providers) && value.providers.length ? value.providers : DEFAULT_AI_SETTINGS.providers;
   const providers = rawProviders.map((provider) => normalizeProvider(provider, fallbackById.get(String(provider.id))));
   const activeProviderExists = providers.some((provider) => provider.id === value.activeProviderId);
 
   return {
     aiLanguage: typeof value.aiLanguage === "string" && value.aiLanguage.trim() ? value.aiLanguage.trim() : "简体中文",
-    activeProviderId: activeProviderExists ? String(value.activeProviderId) : providers.find((provider) => provider.enabled)?.id ?? providers[0].id,
+    activeProviderId: activeProviderExists
+      ? String(value.activeProviderId)
+      : (providers.find((provider) => provider.enabled)?.id ?? providers[0].id),
     providers
   };
 }
@@ -315,10 +337,18 @@ export function reorderAiProviders(orderedIds: string[]): PublicAiSettings {
 export function getActiveAiConfig(modelName?: string): ActiveAiConfig {
   const settings = getAiSettings();
   const providerByModel = modelName
-    ? settings.providers.find((item) => item.enabled && item.apiKey && item.baseUrl && item.models.some((model) => model.enabled && (model.name === modelName || model.id === modelName)))
+    ? settings.providers.find(
+        (item) =>
+          item.enabled &&
+          item.apiKey &&
+          item.baseUrl &&
+          item.models.some((model) => model.enabled && (model.name === modelName || model.id === modelName))
+      )
     : undefined;
   if (providerByModel) {
-    const model = providerByModel.models.find((item) => item.enabled && (item.name === modelName || item.id === modelName));
+    const model = providerByModel.models.find(
+      (item) => item.enabled && (item.name === modelName || item.id === modelName)
+    );
     if (model) {
       return { provider: providerByModel, model };
     }
@@ -326,9 +356,8 @@ export function getActiveAiConfig(modelName?: string): ActiveAiConfig {
 
   const isUsableProvider = (item: AiProviderConfig) => item.enabled && item.apiKey && item.baseUrl;
   const activeProvider = settings.providers.find((item) => item.id === settings.activeProviderId);
-  const provider = activeProvider && isUsableProvider(activeProvider)
-    ? activeProvider
-    : settings.providers.find(isUsableProvider);
+  const provider =
+    activeProvider && isUsableProvider(activeProvider) ? activeProvider : settings.providers.find(isUsableProvider);
 
   if (!provider) {
     throw new Error("AI 配置不完整");

@@ -11,6 +11,8 @@ export function useAuth() {
   const authUser = ref<AuthUser | null>(null);
   const loginUsername = ref(localStorage.getItem(SAVED_USERNAME_KEY) ?? "");
   const loginPassword = ref("");
+  // 仅在内存中暂存登录刚通过校验的初始密码，避免进入强制改密页重复输入（不落盘，改密或登出后立即清空）
+  const pendingCurrentPassword = ref("");
   const rememberUsername = ref(localStorage.getItem(REMEMBER_USERNAME_KEY) !== "false");
   const autoLogin = ref(localStorage.getItem(AUTO_LOGIN_KEY) !== "false");
   const loginMessage = ref("");
@@ -57,12 +59,14 @@ export function useAuth() {
     isLoginSaving.value = true;
     loginMessage.value = "";
     try {
+      const submittedPassword = loginPassword.value;
       const result = await loginUser({
         username,
-        password: loginPassword.value,
+        password: submittedPassword,
         rememberSession: autoLogin.value
       });
       authUser.value = result.user;
+      pendingCurrentPassword.value = result.user.mustChangePassword ? submittedPassword : "";
       loginPassword.value = "";
       localStorage.setItem(REMEMBER_USERNAME_KEY, rememberUsername.value ? "true" : "false");
       localStorage.setItem(AUTO_LOGIN_KEY, autoLogin.value ? "true" : "false");
@@ -84,6 +88,7 @@ export function useAuth() {
   async function signOut() {
     await logoutUser().catch(() => undefined);
     authUser.value = null;
+    pendingCurrentPassword.value = "";
     syncAccountForm(null);
   }
 
@@ -154,6 +159,7 @@ export function useAuth() {
         newPassword: payload.newPassword
       });
       authUser.value = result.user;
+      pendingCurrentPassword.value = "";
       syncAccountForm(result.user);
       accountMessage.value = "密码已更新。";
       return true;
@@ -170,6 +176,7 @@ export function useAuth() {
     authUser,
     loginUsername,
     loginPassword,
+    pendingCurrentPassword,
     rememberUsername,
     autoLogin,
     loginMessage,

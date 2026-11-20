@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { Check, Copy, Eye, EyeOff, KeyRound, Lock, Plus, Search, ShieldCheck, Unlock, X } from "@lucide/vue";
+import { useNativeDialog } from "../../composables/useNativeDialog";
 import { useVault } from "../../composables/useVault";
 import VaultItemDetail from "./VaultItemDetail.vue";
 import VaultItemForm from "./VaultItemForm.vue";
@@ -14,6 +15,8 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const resetDialogTitleId = useId();
+const resetDialogRef = ref<HTMLDialogElement | null>(null);
 
 const {
   isInitialized,
@@ -192,6 +195,14 @@ function closeResetConfirm() {
   loginPassword.value = "";
   resetError.value = "";
 }
+
+// 高危操作弹窗禁用点击外部轻触关闭，仅允许 Esc 或显式取消
+const { closedByAttr: resetClosedBy } = useNativeDialog(
+  resetDialogRef,
+  () => showResetConfirm.value,
+  closeResetConfirm,
+  { lightDismiss: false }
+);
 
 async function executeReset() {
   if (!loginPassword.value) {
@@ -516,13 +527,13 @@ async function handleSaveItem(payload: any, id?: string) {
       </div>
     </div>
 
-    <!-- 自定义注销确认弹窗 -->
-    <div v-if="showResetConfirm" class="reset-modal-overlay">
-      <div class="reset-modal-card">
+    <!-- 高危注销确认 原生模态弹窗 -->
+    <dialog ref="resetDialogRef" class="native-modal" :aria-labelledby="resetDialogTitleId" :closedby="resetClosedBy">
+      <div v-if="showResetConfirm" class="reset-modal-card">
         <div class="reset-modal-header">
-          <h3>高危操作：注销保险箱</h3>
-          <button class="close-btn" @click="closeResetConfirm">
-            <X :size="18" />
+          <h3 :id="resetDialogTitleId">高危操作：注销保险箱</h3>
+          <button type="button" class="close-btn" :aria-label="t('common.close')" @click="closeResetConfirm">
+            <X :size="18" aria-hidden="true" />
           </button>
         </div>
         <div class="reset-modal-body">
@@ -542,13 +553,13 @@ async function handleSaveItem(payload: any, id?: string) {
           <div v-if="resetError" class="error-msg" style="margin-top: 8px">{{ resetError }}</div>
         </div>
         <div class="reset-modal-footer">
-          <button class="btn-secondary" @click="closeResetConfirm">
+          <button type="button" class="btn-secondary" @click="closeResetConfirm">
             {{ t("common.cancel") }}
           </button>
-          <button class="btn-danger" :disabled="loading" @click="executeReset">确认注销</button>
+          <button type="button" class="btn-danger" :disabled="loading" @click="executeReset">确认注销</button>
         </div>
       </div>
-    </div>
+    </dialog>
   </section>
 </template>
 

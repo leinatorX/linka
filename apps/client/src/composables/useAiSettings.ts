@@ -9,6 +9,7 @@ import {
 import type { AiApiFormat, AiModelConfig, AiProviderConfig } from "../types";
 import type { ToastType } from "./useToast";
 import { copyToClipboard } from "../utils/clipboard";
+import { buildPresetModels, findProviderPreset } from "../config/providerPresets";
 
 interface UseAiSettingsOptions {
   assistantModel?: Ref<string>;
@@ -55,10 +56,11 @@ export function useAiSettings(options: UseAiSettingsOptions) {
   const aiModelFormData = ref({ name: "", maxTokens: 1000, supportsVision: false });
   const aiSettingsForm = ref({
     aiLanguage: "简体中文",
-    activeProviderId: "openai",
+    activeProviderId: "deepseek",
     providers: [] as AiProviderConfig[]
   });
-  const editingProviderId = ref("openai");
+  // 空字符串表示处于「服务商列表态」；非空表示进入对应服务商的「详情态」
+  const editingProviderId = ref("");
   const showApiKey = ref(false);
   const revealedApiKeyProviderIds = ref<Set<string>>(new Set());
   const revealedApiKeys = ref<Record<string, string>>({});
@@ -72,10 +74,10 @@ export function useAiSettings(options: UseAiSettingsOptions) {
   const modelTestResults = ref<Record<string, ModelTestResult>>({});
   const lastSavedTime = ref(localStorage.getItem("ai_last_saved") || "暂无保存记录");
 
-  const activeAiProvider = computed(
-    () =>
-      aiSettingsForm.value.providers.find((provider) => provider.id === editingProviderId.value) ??
-      aiSettingsForm.value.providers[0]
+  const activeAiProvider = computed(() =>
+    editingProviderId.value
+      ? aiSettingsForm.value.providers.find((provider) => provider.id === editingProviderId.value)
+      : undefined
   );
   const availableModels = computed(() =>
     aiSettingsForm.value.providers
@@ -132,6 +134,14 @@ export function useAiSettings(options: UseAiSettingsOptions) {
       .catch((error) => options.showToast("复制失败: " + error, "error"));
   }
 
+  function resolveEffectiveApiKey(provider: AiProviderConfig): string {
+    const revealed = revealedApiKeys.value[provider.id];
+    if (isApiKeyRevealed(provider.id) && typeof revealed === "string") {
+      return revealed.trim();
+    }
+    return provider.apiKey.trim();
+  }
+
   async function testProviderConnection() {
     const provider = activeAiProvider.value;
     if (!provider) return;
@@ -150,7 +160,7 @@ export function useAiSettings(options: UseAiSettingsOptions) {
           name: provider.name,
           apiFormat: provider.apiFormat,
           baseUrl: provider.baseUrl,
-          apiKey: provider.apiKey,
+          apiKey: resolveEffectiveApiKey(provider),
           temperature: provider.temperature
         },
         model: {
@@ -199,7 +209,7 @@ export function useAiSettings(options: UseAiSettingsOptions) {
           name: provider.name,
           apiFormat: provider.apiFormat,
           baseUrl: provider.baseUrl,
-          apiKey: provider.apiKey,
+          apiKey: resolveEffectiveApiKey(provider),
           temperature: provider.temperature
         },
         model: {
@@ -225,25 +235,53 @@ export function useAiSettings(options: UseAiSettingsOptions) {
   async function loadAiSettings() {
     const result = await fetchAiSettings();
     aiSettingsForm.value = result.settings;
-    editingProviderId.value = result.settings.providers[0]?.id || "openai";
+    // 若当前正在编辑的供应商已不存在，则回到列表态
+    if (
+      editingProviderId.value &&
+      !result.settings.providers.some((provider) => provider.id === editingProviderId.value)
+    ) {
+      editingProviderId.value = "";
+    }
     if (availableModels.value.length > 0 && options.assistantModel && !options.assistantModel.value) {
       options.assistantModel.value = availableModels.value[0].name;
     }
   }
 
-  function addAiProvider() {
-    const provider = createAiProvider(newAiProviderName.value.trim() || "自定义供应商");
-    provider.models = [
-      {
-        id: provider.activeModelId,
-        name: "MiniMax-M3",
-        maxTokens: 1000,
-        enabled: true,
-        supportsVision: true
+  function addAiProvider(presetId?: string) {
+    const preset = presetId ? findProviderPreset(presetId) : undefined;
+    if (preset) {
+      // 常用服务商若已存在则直接打开详情，避免重复创建
+      if (preset.group !== "custom") {
+        const existing = aiSettingsForm.value.providers.find((item) => item.id === preset.presetId);
+        if (existing) {
+          selectAiProvider(existing.id);
+          return;
+        }
       }
-    ];
+
+      const models = buildPresetModels(preset);
+      const id = preset.group === "custom" ? createLocalId(preset.presetId) : preset.presetId;
+      const provider: AiProviderConfig = {
+        id,
+        name: preset.name,
+        apiFormat: preset.apiFormat,
+        baseUrl: preset.baseUrl,
+        apiKey: "",
+        enabled: true,
+        temperature: 0.2,
+        activeModelId: models[0]?.id ?? createLocalId("model"),
+        models,
+        apiKeySet: false,
+        apiKeyPreview: ""
+      };
+      aiSettingsForm.value.providers.push(provider);
+      selectAiProvider(provider.id);
+      return;
+    }
+
+    const provider = createAiProvider(newAiProviderName.value.trim() || "自定义 OpenAI 兼容", "openai");
     aiSettingsForm.value.providers.push(provider);
-    editingProviderId.value = provider.id;
+    selectAiProvider(provider.id);
     newAiProviderName.value = "";
   }
 
@@ -271,7 +309,7 @@ export function useAiSettings(options: UseAiSettingsOptions) {
       aiSettingsForm.value.activeProviderId = aiSettingsForm.value.providers[0].id;
     }
     if (editingProviderId.value === providerId) {
-      editingProviderId.value = aiSettingsForm.value.providers[0].id;
+      editingProviderId.value = "";
     }
 
     cancelDeleteProvider();
