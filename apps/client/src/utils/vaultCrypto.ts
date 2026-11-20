@@ -38,33 +38,44 @@ function hexToBytes(hex: string) {
   return bytes;
 }
 
-async function importAesKey(raw: Uint8Array) {
+function requireSubtleCrypto() {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error("当前访问未处于安全上下文（HTTPS 或 localhost），浏览器已禁用加密能力，无法解锁或操作保险箱。");
+  }
+  return globalThis.crypto.subtle;
+}
+
+/** 将原始 32 字节密钥导入为不可导出的 AES-GCM CryptoKey。 */
+export async function importAesKey(raw: Uint8Array) {
+  const subtle = requireSubtleCrypto();
   const copy = new Uint8Array(raw.byteLength);
   copy.set(raw);
-  return crypto.subtle.importKey("raw", copy, "AES-GCM", false, ["encrypt", "decrypt"]);
+  return subtle.importKey("raw", copy, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
 /** 用主密码派生不可导出的 256 位密钥。salt 为十六进制。 */
 export async function deriveVaultKey(masterPassword: string, saltHex: string): Promise<CryptoKey> {
-  return deriveRawKey(masterPassword, saltHex, false);
+  return deriveRawKey(masterPassword, Uint8Array.from(hexToBytes(saltHex)), false);
 }
 
-/** 兼容旧版服务端：需要导出原始字节，才能解开历史 HMAC 校验值。 */
+/** 兼容旧版服务端：0.3.5 将十六进制 salt 字符串按 UTF-8 传给 Node pbkdf2Sync，需使用同等 UTF-8 字节派生。 */
 export async function deriveLegacyRawKey(masterPassword: string, saltHex: string) {
-  const key = await deriveRawKey(masterPassword, saltHex, true);
-  return new Uint8Array(await crypto.subtle.exportKey("raw", key));
+  const subtle = requireSubtleCrypto();
+  const key = await deriveRawKey(masterPassword, new TextEncoder().encode(saltHex), true);
+  return new Uint8Array(await subtle.exportKey("raw", key));
 }
 
-async function deriveRawKey(masterPassword: string, saltHex: string, extractable: boolean) {
-  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(masterPassword), "PBKDF2", false, [
+async function deriveRawKey(masterPassword: string, saltBytes: Uint8Array, extractable: boolean) {
+  const subtle = requireSubtleCrypto();
+  const material = await subtle.importKey("raw", new TextEncoder().encode(masterPassword), "PBKDF2", false, [
     "deriveBits"
   ]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: Uint8Array.from(hexToBytes(saltHex)), iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+  const bits = await subtle.deriveBits(
+    { name: "PBKDF2", salt: Uint8Array.from(saltBytes), iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
     material,
     KEY_BYTES * 8
   );
-  return crypto.subtle.importKey("raw", bits, "AES-GCM", extractable, ["encrypt", "decrypt"]);
+  return subtle.importKey("raw", bits, "AES-GCM", extractable, ["encrypt", "decrypt"]);
 }
 
 export function generateSalt() {
@@ -76,8 +87,9 @@ export function generateDataKey() {
 }
 
 async function encryptBytes(key: CryptoKey, plain: Uint8Array): Promise<VaultCipher> {
+  const subtle = requireSubtleCrypto();
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
-  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, Uint8Array.from(plain)));
+  const sealed = new Uint8Array(await subtle.encrypt({ name: "AES-GCM", iv }, key, Uint8Array.from(plain)));
   const ciphertext = sealed.slice(0, -16);
   const authTag = sealed.slice(-16);
   return {
@@ -88,12 +100,13 @@ async function encryptBytes(key: CryptoKey, plain: Uint8Array): Promise<VaultCip
 }
 
 async function decryptBytes(key: CryptoKey, cipher: VaultCipher) {
+  const subtle = requireSubtleCrypto();
   const ciphertext = base64ToBytes(cipher.encryptedPayload);
   const authTag = base64ToBytes(cipher.authTag);
   const combined = new Uint8Array(ciphertext.length + authTag.length);
   combined.set(ciphertext);
   combined.set(authTag, ciphertext.length);
-  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64ToBytes(cipher.iv) }, key, combined));
+  return new Uint8Array(await subtle.decrypt({ name: "AES-GCM", iv: base64ToBytes(cipher.iv) }, key, combined));
 }
 
 /** 生成只能用同一主密码密钥解开的校验值，避免把密钥摘要发给服务端。 */
@@ -117,16 +130,11 @@ export async function verifyVaultKey(key: CryptoKey, verifier: string) {
 /** 旧版校验值是 HMAC-SHA256(主密码原始密钥, 固定文本)，64 位十六进制。 */
 export async function verifyLegacyVaultKey(rawKey: Uint8Array, verifier: string) {
   if (!/^[0-9a-f]{64}$/i.test(verifier)) return false;
-  const hmacKey = await crypto.subtle.importKey(
-    "raw",
-    Uint8Array.from(rawKey),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = new Uint8Array(
-    await crypto.subtle.sign("HMAC", hmacKey, new TextEncoder().encode(VERIFIER_MESSAGE))
-  );
+  const subtle = requireSubtleCrypto();
+  const hmacKey = await subtle.importKey("raw", Uint8Array.from(rawKey), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign"
+  ]);
+  const signature = new Uint8Array(await subtle.sign("HMAC", hmacKey, new TextEncoder().encode(VERIFIER_MESSAGE)));
   const actual = bytesToHex(signature);
   if (actual.length !== verifier.length) return false;
   let mismatch = 0;

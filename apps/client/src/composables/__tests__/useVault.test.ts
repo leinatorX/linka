@@ -20,12 +20,13 @@ vi.mock("../../api", () => ({
   migrateVault: vi.fn()
 }));
 vi.mock("../../utils/vaultCrypto", () => ({
-  deriveVaultKey: vi.fn(async () => ({})),
-  deriveLegacyRawKey: vi.fn(async () => new Uint8Array(32)),
+  deriveVaultKey: vi.fn(async () => ({ kind: "master-key" })),
+  deriveLegacyRawKey: vi.fn(async () => new Uint8Array([1, 2, 3, 4])),
+  importAesKey: vi.fn(async (raw: Uint8Array) => ({ kind: "imported-legacy", raw })),
   verifyVaultKey: vi.fn(async () => true),
   verifyLegacyVaultKey: vi.fn(async () => true),
-  unwrapDataKey: vi.fn(async () => ({})),
-  createVaultVerifier: vi.fn(async () => "verifier"),
+  unwrapDataKey: vi.fn(async () => ({ kind: "unwrapped-key" })),
+  createVaultVerifier: vi.fn(async () => "new.verifier.payload"),
   generateSalt: vi.fn(() => "ab".repeat(16)),
   generateDataKey: vi.fn(() => new Uint8Array(32)),
   wrapDataKey: vi.fn(async () => ({ encryptedPayload: "c", iv: "i", authTag: "t" })),
@@ -166,5 +167,71 @@ describe("保险箱应用级会话", () => {
     resolveOld({ items: [{ id: "old" }] });
     await old;
     expect(vault.items.value).toEqual([{ id: "new" }]);
+  });
+
+  it("旧版保险箱首次解锁会携带会话令牌迁移并以旧版原始密钥解密详情", async () => {
+    const api = await import("../../api");
+    const vaultCrypto = await import("../../utils/vaultCrypto");
+    vi.mocked(api.getVaultMaterial).mockResolvedValue({
+      isInitialized: true,
+      isUnlocked: false,
+      salt: "00112233445566778899aabbccddeeff",
+      verifier: "a".repeat(64)
+    });
+    vi.mocked(api.unlockVault).mockResolvedValue({ vaultToken: "legacy-token" });
+    vi.mocked(api.migrateVault).mockResolvedValue({ success: true });
+    vi.mocked(api.listVaultItems).mockResolvedValue({ items: [] });
+    vi.mocked(api.getVaultItemDetail).mockResolvedValue({
+      item: {
+        id: "legacy-item",
+        category: "ai_provider",
+        serviceName: "DeepSeek",
+        title: "DeepSeek",
+        credentialType: "api_key",
+        iconUrl: "",
+        tags: [],
+        preview: "",
+        encryptedPayload: "cipher",
+        iv: "iv",
+        authTag: "tag",
+        createdAt: "2026-09-07T00:00:00Z",
+        updatedAt: "2026-09-07T00:00:00Z"
+      }
+    });
+
+    const module = await import("../useVault");
+    const vault = module.useVault();
+    await vault.unlock("旧版主密码");
+
+    expect(vault.isUnlocked.value).toBe(true);
+    expect(api.migrateVault).toHaveBeenCalledWith("legacy-token", {
+      verifier: "new.verifier.payload",
+      wrappedDataKey: { encryptedPayload: "c", iv: "i", authTag: "t" }
+    });
+
+    await vault.fetchDetail("legacy-item");
+    expect(vaultCrypto.decryptPayload).toHaveBeenCalledWith(
+      { encryptedPayload: "cipher", iv: "iv", authTag: "tag" },
+      expect.objectContaining({ kind: "imported-legacy" })
+    );
+  });
+
+  it("旧版迁移接口失败时应立即回收令牌并保持锁定状态", async () => {
+    const api = await import("../../api");
+    vi.mocked(api.getVaultMaterial).mockResolvedValue({
+      isInitialized: true,
+      isUnlocked: false,
+      salt: "00112233445566778899aabbccddeeff",
+      verifier: "a".repeat(64)
+    });
+    vi.mocked(api.unlockVault).mockResolvedValue({ vaultToken: "failed-migrate-token" });
+    vi.mocked(api.migrateVault).mockRejectedValue(new Error("迁移失败"));
+    vi.mocked(api.lockVault).mockResolvedValue({ success: true });
+
+    const module = await import("../useVault");
+    const vault = module.useVault();
+    await expect(vault.unlock("旧版主密码")).rejects.toThrow("迁移失败");
+    expect(vault.isUnlocked.value).toBe(false);
+    expect(api.lockVault).toHaveBeenCalledWith("failed-migrate-token");
   });
 });

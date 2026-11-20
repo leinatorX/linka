@@ -472,10 +472,12 @@ export function unlockVault(): Promise<{ vaultToken: string }> {
 }
 
 export function migrateVault(
+  vaultToken: string,
   material: Pick<VaultSetupMaterial, "verifier" | "wrappedDataKey">
 ): Promise<{ success: boolean }> {
   return request("/api/vault/migrate", {
     method: "POST",
+    headers: { "x-vault-token": vaultToken },
     body: JSON.stringify(material)
   });
 }

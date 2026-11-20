@@ -21,6 +21,7 @@ import {
   encryptPayload,
   generateDataKey,
   generateSalt,
+  importAesKey,
   unwrapDataKey,
   verifyLegacyVaultKey,
   verifyVaultKey,
@@ -118,16 +119,13 @@ async function initialize(masterPassword: string) {
       void lockVault(res.vaultToken).catch(() => {});
       return;
     }
-    dataKey = await crypto.subtle.importKey("raw", rawDataKey, "AES-GCM", false, ["encrypt", "decrypt"]);
+    dataKey = await importAesKey(rawDataKey);
     vaultToken.value = res.vaultToken;
     sessionStorage.setItem("linka_vault_token", res.vaultToken);
     isInitialized.value = true;
     isUnlocked.value = true;
     recordActivity();
     await loadItems();
-  } catch (e: any) {
-    errorMsg.value = e.message || "初始化失败";
-    throw e;
   } finally {
     loading.value = false;
   }
@@ -149,7 +147,9 @@ async function unlock(masterPassword: string) {
       ? await verifyLegacyVaultKey(legacyRaw, material.verifier)
       : await verifyVaultKey(masterKey, material.verifier);
     if (!passwordMatches) throw new Error("主密码错误，解锁失败");
-    const nextKey = material.wrappedDataKey ? await unwrapDataKey(material.wrappedDataKey, masterKey) : masterKey;
+    // 旧版（<= 0.3.5）所有既有密文均由 legacyRaw 直接加密；当前会话与未来迁移均须统一使用该密钥
+    const nextKey =
+      legacy && legacyRaw ? await importAesKey(legacyRaw) : await unwrapDataKey(material.wrappedDataKey!, masterKey);
     const res = await unlockVault();
     if (version !== sessionVersion) {
       void lockVault(res.vaultToken).catch(() => {});
@@ -157,10 +157,15 @@ async function unlock(masterPassword: string) {
     }
     if (legacy && legacyRaw) {
       // 旧条目直接用主密码密钥加密。这里只把密钥重新包装保存，条目本身不用重写。
-      await migrateVault({
-        verifier: await createVaultVerifier(masterKey),
-        wrappedDataKey: await wrapDataKey(legacyRaw, masterKey)
-      });
+      try {
+        await migrateVault(res.vaultToken, {
+          verifier: await createVaultVerifier(masterKey),
+          wrappedDataKey: await wrapDataKey(legacyRaw, masterKey)
+        });
+      } catch (err) {
+        void lockVault(res.vaultToken).catch(() => {});
+        throw err;
+      }
     }
     dataKey = nextKey;
     vaultToken.value = res.vaultToken;
@@ -168,9 +173,6 @@ async function unlock(masterPassword: string) {
     isUnlocked.value = true;
     recordActivity();
     await loadItems();
-  } catch (e: any) {
-    errorMsg.value = e.message || "解锁失败";
-    throw e;
   } finally {
     loading.value = false;
   }
