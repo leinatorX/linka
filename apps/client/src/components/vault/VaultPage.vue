@@ -2,20 +2,31 @@
 import { computed, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { Check, Copy, Eye, EyeOff, KeyRound, Lock, Plus, Search, ShieldCheck, Unlock, X } from "@lucide/vue";
+import { AlertCircle, Eye, EyeOff, KeyRound, Lock, Plus, Search, ShieldCheck, Unlock, X } from "@lucide/vue";
 import { useNativeDialog } from "../../composables/useNativeDialog";
 import { useVault } from "../../composables/useVault";
+import ConfirmDialog from "../common/ConfirmDialog.vue";
 import VaultItemDetail from "./VaultItemDetail.vue";
 import VaultItemForm from "./VaultItemForm.vue";
-import type { VaultItemDetail as VaultDetailRecord, VaultItemSummary, VaultPayload } from "../../types";
-import { ClipboardUnavailableError, copyToClipboard } from "../../utils/clipboard";
+import VaultServiceIcon from "./VaultServiceIcon.vue";
+import type { VaultItemDetail as VaultDetailRecord, VaultItemSummary } from "../../types";
+
+interface ConfirmOptions {
+  title: string;
+  message: string;
+  confirmText?: string;
+  danger?: boolean;
+}
 
 const emit = defineEmits<{
   (e: "show-toast", msg: string): void;
 }>();
 
-const { t } = useI18n();
+const { t, te } = useI18n();
+const authIdBase = useId();
 const resetDialogTitleId = useId();
+const resetDialogDescId = useId();
+const resetPwdId = useId();
 const resetDialogRef = ref<HTMLDialogElement | null>(null);
 
 const {
@@ -44,107 +55,118 @@ const showPassword = ref(false);
 const isEditing = ref(false);
 const editingDetail = ref<VaultDetailRecord | null>(null);
 const isSaving = ref(false);
+const formDirty = ref(false);
 
 const showResetConfirm = ref(false);
 const loginPassword = ref("");
 const resetError = ref("");
 
+// 统一使用 <ConfirmDialog> 承载删除与未保存放弃确认，替代阻塞式的浏览器原生 confirm()
+const confirmDialogState = ref({
+  visible: false,
+  title: "",
+  message: "",
+  confirmText: "",
+  danger: true
+});
+let pendingConfirmResolver: ((result: boolean) => void) | null = null;
+
+function requestConfirm(options: ConfirmOptions): Promise<boolean> {
+  if (pendingConfirmResolver) {
+    pendingConfirmResolver(false);
+    pendingConfirmResolver = null;
+  }
+  confirmDialogState.value = {
+    visible: true,
+    title: options.title,
+    message: options.message,
+    confirmText: options.confirmText || t("common.confirm"),
+    danger: options.danger ?? true
+  };
+  return new Promise((resolve) => {
+    pendingConfirmResolver = resolve;
+  });
+}
+
+function resolveConfirm(result: boolean) {
+  confirmDialogState.value.visible = false;
+  const resolver = pendingConfirmResolver;
+  pendingConfirmResolver = null;
+  resolver?.(result);
+}
+
 const selectedId = ref("");
 const selectedItem = computed(() => items.value.find((item) => item.id === selectedId.value));
-const copiedField = ref("");
-const copyingField = ref("");
 let pageActive = true;
-let copyTimer: number;
 let selectionVersion = 0;
 const checkingStatus = ref(true);
+
 onMounted(async () => {
   await checkStatus();
   checkingStatus.value = false;
 });
+
 onUnmounted(() => {
   pageActive = false;
   selectionVersion++;
   editingDetail.value = null;
-  window.clearTimeout(copyTimer);
+  if (pendingConfirmResolver) {
+    pendingConfirmResolver(false);
+    pendingConfirmResolver = null;
+  }
 });
+
 watch(isUnlocked, (unlocked) => {
   if (!unlocked) {
     selectionVersion++;
     selectedId.value = "";
     editingDetail.value = null;
     isEditing.value = false;
-    copiedField.value = "";
+    formDirty.value = false;
   }
 });
 
-function closeEditor() {
-  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
-  isEditing.value = false;
-  editingDetail.value = null;
+async function confirmDiscardIfDirty(): Promise<boolean> {
+  if (!isEditing.value || !formDirty.value) return true;
+  return requestConfirm({
+    title: t("vault.discardTitle"),
+    message: t("resourceLibrary.discard"),
+    confirmText: t("common.confirm"),
+    danger: true
+  });
 }
-function closeDetail() {
-  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+
+async function closeEditor() {
+  if (!(await confirmDiscardIfDirty())) return;
   isEditing.value = false;
   editingDetail.value = null;
+  formDirty.value = false;
+}
+
+async function closeDetail() {
+  if (!(await confirmDiscardIfDirty())) return;
+  isEditing.value = false;
+  editingDetail.value = null;
+  formDirty.value = false;
   selectedId.value = "";
 }
-onBeforeRouteLeave(() => !isEditing.value || confirm(t("resourceLibrary.discard")));
 
-function selectItem(item: VaultItemSummary) {
-  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+onBeforeRouteLeave(async () => {
+  const allowed = await confirmDiscardIfDirty();
+  if (allowed) {
+    formDirty.value = false;
+  }
+  return allowed;
+});
+
+async function selectItem(item: VaultItemSummary) {
+  if (selectedId.value === item.id && !isEditing.value) return;
+  if (!(await confirmDiscardIfDirty())) return;
   selectionVersion++;
   selectedId.value = item.id;
   isEditing.value = false;
   editingDetail.value = null;
-}
-
-function quickFields(item: VaultItemSummary): Array<{ key: keyof VaultPayload; label: string }> {
-  if (item.credentialType === "user_password")
-    return [
-      { key: "username", label: t("resourceLibrary.copyUsername") },
-      { key: "password", label: t("resourceLibrary.copyPassword") }
-    ];
-  if (item.credentialType === "api_key") return [{ key: "apiKey", label: t("resourceLibrary.copyKey") }];
-  if (item.credentialType === "secret_pair")
-    return [
-      { key: "secretId", label: t("resourceLibrary.copyId") },
-      { key: "secretKey", label: t("resourceLibrary.copySecret") }
-    ];
-  return [];
-}
-
-async function quickCopy(item: VaultItemSummary, key: keyof VaultPayload) {
-  if (copyingField.value) return;
-  const fieldId = `${item.id}:${key}`;
-  copyingField.value = fieldId;
-  try {
-    // 点击时才请求明文，复制不要求展开或显示密码，也不保留详情缓存。
-    const detail = await fetchDetail(item.id);
-    if (!pageActive || !isUnlocked.value) return;
-    const text = detail.payload?.[key];
-    if (typeof text !== "string" || !text) throw new Error(t("resourceLibrary.emptyField"));
-    await copyToClipboard(text);
-    if (!pageActive || !isUnlocked.value) return;
-    copiedField.value = fieldId;
-    emit("show-toast", t("vault.copySuccess"));
-    window.clearTimeout(copyTimer);
-    copyTimer = window.setTimeout(() => {
-      copiedField.value = "";
-    }, 2000);
-  } catch (error) {
-    if (pageActive) {
-      // 剪贴板不可用属于环境问题，用统一的 i18n 文案提示，避免直接抛出底层英文错误。
-      const message =
-        error instanceof ClipboardUnavailableError
-          ? t("common.copyFailed")
-          : error instanceof Error
-            ? error.message
-            : t("common.error");
-      emit("show-toast", message);
-    }
-  } finally {
-    copyingField.value = "";
-  }
+  formDirty.value = false;
 }
 
 async function handleUnlock() {
@@ -218,21 +240,23 @@ async function executeReset() {
   }
 }
 
-function openCreate() {
-  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+async function openCreate() {
+  if (!(await confirmDiscardIfDirty())) return;
   selectionVersion++;
   editingDetail.value = null;
+  formDirty.value = false;
   isEditing.value = true;
 }
 
 async function openEditor(id: string) {
-  if (isEditing.value && !confirm(t("resourceLibrary.discard"))) return;
+  if (!(await confirmDiscardIfDirty())) return;
   const version = ++selectionVersion;
   try {
     const detail = await fetchDetail(id);
     if (!pageActive || version !== selectionVersion || !isUnlocked.value) return;
     selectedId.value = id;
     editingDetail.value = detail;
+    formDirty.value = false;
     isEditing.value = true;
   } catch (e: any) {
     emit("show-toast", e.message || "无法加载凭据数据");
@@ -240,7 +264,16 @@ async function openEditor(id: string) {
 }
 
 async function handleDelete(id: string) {
-  if (!confirm(t("vault.deleteConfirm"))) return;
+  const target = items.value.find((entry) => entry.id === id);
+  const name = target ? target.title || target.serviceName : "";
+  const confirmed = await requestConfirm({
+    title: t("vault.deleteTitle"),
+    message: name ? t("vault.deleteConfirmTarget", { name }) : t("vault.deleteConfirm"),
+    confirmText: t("common.delete"),
+    danger: true
+  });
+  if (!confirmed) return;
+
   try {
     await removeItem(id);
     emit("show-toast", t("common.success"));
@@ -262,11 +295,19 @@ function handleChipsWheel(event: WheelEvent) {
   container.scrollLeft = nextScrollLeft;
 }
 
+function getCategoryLabel(category: string): string {
+  const key = `vault.categories.${category}`;
+  return te(key) ? t(key) : category;
+}
+
+/**
+ * 统一列表副信息为单行摘要：若独立标题不同于服务名则展示服务名，否则展示所属分类，点击选中后在右侧统一查看与复制
+ */
 function getItemSubtitle(item: VaultItemSummary): string {
   if (item.title && item.title !== item.serviceName) {
-    return item.preview ? `${item.serviceName} · ${item.preview}` : item.serviceName;
+    return item.serviceName;
   }
-  return item.preview || "";
+  return getCategoryLabel(item.category);
 }
 
 async function handleSaveItem(payload: any, id?: string) {
@@ -275,6 +316,7 @@ async function handleSaveItem(payload: any, id?: string) {
     await saveItem(payload, id);
     isEditing.value = false;
     editingDetail.value = null;
+    formDirty.value = false;
     emit("show-toast", t("common.success"));
   } catch (e: any) {
     emit("show-toast", e.message || t("common.error"));
@@ -291,7 +333,7 @@ async function handleSaveItem(payload: any, id?: string) {
       <header class="library-header">
         <div class="library-header-title">
           <div class="library-header-icon">
-            <ShieldCheck :size="20" />
+            <ShieldCheck :size="20" aria-hidden="true" />
           </div>
           <div>
             <h2>{{ t("vault.title") }}</h2>
@@ -301,11 +343,11 @@ async function handleSaveItem(payload: any, id?: string) {
 
         <div class="library-header-actions">
           <button v-if="isUnlocked" type="button" class="library-button" :title="t('vault.lock')" @click="handleLock">
-            <Lock :size="14" />
+            <Lock :size="14" aria-hidden="true" />
             <span>{{ t("vault.lock") }}</span>
           </button>
           <button v-if="isUnlocked" type="button" class="library-button primary" @click="openCreate">
-            <Plus :size="15" />
+            <Plus :size="15" aria-hidden="true" />
             <span>{{ t("vault.newItem") }}</span>
           </button>
         </div>
@@ -322,41 +364,51 @@ async function handleSaveItem(payload: any, id?: string) {
       <div v-else-if="!isInitialized && !errorMsg" class="vault-auth-screen">
         <div class="vault-auth-card">
           <div class="vault-auth-glow-icon">
-            <KeyRound :size="32" />
+            <KeyRound :size="32" aria-hidden="true" />
           </div>
           <h3>{{ t("vault.setupTitle") }}</h3>
           <p class="vault-auth-desc">{{ t("vault.setupDesc") }}</p>
 
           <form class="auth-form" @submit.prevent="handleSetup">
             <div class="form-group">
-              <label>{{ t("vault.masterPassword") }}</label>
+              <label :for="`${authIdBase}-setup-pwd`">{{ t("vault.masterPassword") }}</label>
               <div class="password-input-wrapper">
                 <input
+                  :id="`${authIdBase}-setup-pwd`"
                   v-model="masterPassword"
                   :type="showPassword ? 'text' : 'password'"
                   :placeholder="t('auth.passwordPlaceholder')"
+                  autocomplete="new-password"
                   required
                 />
-                <button type="button" class="eye-btn" @click="showPassword = !showPassword">
-                  <EyeOff v-if="showPassword" :size="16" />
-                  <Eye v-else :size="16" />
+                <button
+                  type="button"
+                  class="eye-btn"
+                  :aria-pressed="showPassword"
+                  :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
+                  @click="showPassword = !showPassword"
+                >
+                  <EyeOff v-if="showPassword" :size="16" aria-hidden="true" />
+                  <Eye v-else :size="16" aria-hidden="true" />
                 </button>
               </div>
             </div>
 
             <div class="form-group">
-              <label>{{ t("vault.confirmMasterPassword") }}</label>
+              <label :for="`${authIdBase}-setup-confirm`">{{ t("vault.confirmMasterPassword") }}</label>
               <div class="password-input-wrapper">
                 <input
+                  :id="`${authIdBase}-setup-confirm`"
                   v-model="confirmMasterPassword"
                   :type="showPassword ? 'text' : 'password'"
                   :placeholder="t('auth.passwordPlaceholder')"
+                  autocomplete="new-password"
                   required
                 />
               </div>
             </div>
 
-            <div v-if="formError" class="error-msg">{{ formError }}</div>
+            <div v-if="formError" class="error-msg" role="alert">{{ formError }}</div>
 
             <button class="library-button primary btn-auth-submit" :disabled="loading" type="submit">
               {{ t("vault.setupBtn") }}
@@ -369,32 +421,41 @@ async function handleSaveItem(payload: any, id?: string) {
       <div v-else-if="isInitialized && !isUnlocked" class="vault-auth-screen">
         <div class="vault-auth-card">
           <div class="vault-auth-glow-icon locked">
-            <Lock :size="32" />
+            <Lock :size="32" aria-hidden="true" />
           </div>
           <h3>{{ t("vault.unlockTitle") }}</h3>
           <p class="vault-auth-desc">{{ t("vault.unlockDesc") }}</p>
 
           <form class="auth-form" @submit.prevent="handleUnlock">
             <div class="form-group">
+              <label :for="`${authIdBase}-unlock-pwd`" class="visually-hidden">{{ t("vault.masterPassword") }}</label>
               <div class="password-input-wrapper">
                 <input
+                  :id="`${authIdBase}-unlock-pwd`"
                   v-model="masterPassword"
                   :type="showPassword ? 'text' : 'password'"
                   :placeholder="t('auth.passwordPlaceholder')"
+                  autocomplete="current-password"
                   autofocus
                   required
                 />
-                <button type="button" class="eye-btn" @click="showPassword = !showPassword">
-                  <EyeOff v-if="showPassword" :size="16" />
-                  <Eye v-else :size="16" />
+                <button
+                  type="button"
+                  class="eye-btn"
+                  :aria-pressed="showPassword"
+                  :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
+                  @click="showPassword = !showPassword"
+                >
+                  <EyeOff v-if="showPassword" :size="16" aria-hidden="true" />
+                  <Eye v-else :size="16" aria-hidden="true" />
                 </button>
               </div>
             </div>
 
-            <div v-if="formError" class="error-msg">{{ formError }}</div>
+            <div v-if="formError" class="error-msg" role="alert">{{ formError }}</div>
 
             <button class="library-button primary btn-auth-submit" :disabled="loading" type="submit">
-              <Unlock :size="16" />
+              <Unlock :size="16" aria-hidden="true" />
               <span>{{ t("vault.unlock") }}</span>
             </button>
 
@@ -407,14 +468,31 @@ async function handleSaveItem(payload: any, id?: string) {
         </div>
       </div>
 
-      <!-- 状态 4: 已解锁（双栏工作区） -->
+      <!-- 状态 4: 已解锁（全屏双栏工作区） -->
       <div v-else-if="isUnlocked" class="library-split" :class="{ 'has-detail': selectedItem || isEditing }">
         <!-- 左侧边栏：检索与凭据列表 -->
         <aside class="library-sidebar">
-          <div class="library-filter-panel">
+          <search class="library-filter-panel">
             <div class="library-search-input-wrap">
-              <Search :size="14" />
-              <input v-model="searchInput" type="text" :placeholder="t('vault.searchPlaceholder')" />
+              <Search :size="14" aria-hidden="true" />
+              <input
+                v-model="searchInput"
+                type="text"
+                :aria-label="t('vault.searchPlaceholder')"
+                :placeholder="t('vault.searchPlaceholder')"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+              />
+              <button
+                v-if="searchInput"
+                type="button"
+                class="vault-search-clear"
+                :aria-label="t('vault.clearSearch')"
+                @click="searchInput = ''"
+              >
+                <X :size="13" aria-hidden="true" />
+              </button>
             </div>
 
             <div class="library-chips-scroll" @wheel="handleChipsWheel">
@@ -429,7 +507,7 @@ async function handleSaveItem(payload: any, id?: string) {
                 {{ t(`vault.categories.${cat}`) }}
               </button>
             </div>
-          </div>
+          </search>
 
           <div class="library-list">
             <div v-if="loading && items.length === 0" class="library-empty-workspace">
@@ -437,58 +515,49 @@ async function handleSaveItem(payload: any, id?: string) {
             </div>
 
             <div v-else-if="items.length === 0" class="library-empty-workspace">
-              <ShieldCheck :size="36" class="empty-icon" />
+              <ShieldCheck :size="36" class="empty-icon" aria-hidden="true" />
               <p>{{ t("vault.emptyHint") }}</p>
             </div>
 
-            <article
-              v-for="item in items"
-              v-else
-              :key="item.id"
-              class="library-item-card"
-              :class="{ selected: selectedId === item.id }"
-              @click="selectItem(item)"
-            >
-              <div class="library-item-row-top">
-                <div class="vault-item-title-wrap">
-                  <img v-if="item.iconUrl" :src="item.iconUrl" class="vault-list-icon" alt="" />
-                  <ShieldCheck v-else :size="15" class="vault-list-icon-fallback" />
+            <ul v-else class="vault-item-list" role="list">
+              <li
+                v-for="item in items"
+                :key="item.id"
+                class="library-item-card vault-item-card"
+                :class="{ selected: selectedId === item.id }"
+              >
+                <VaultServiceIcon
+                  :icon-url="item.iconUrl"
+                  :name="item.title || item.serviceName"
+                  size="sm"
+                  class="vault-card-icon"
+                />
+
+                <button
+                  type="button"
+                  class="vault-card-trigger"
+                  :aria-current="selectedId === item.id ? 'true' : undefined"
+                  @click="selectItem(item)"
+                >
                   <span class="library-item-title">{{ item.title || item.serviceName }}</span>
-                </div>
-                <span class="library-tag-pill blue">{{ t(`vault.types.${item.credentialType}`) }}</span>
-              </div>
-              <div v-if="getItemSubtitle(item)" class="library-item-desc">
-                {{ getItemSubtitle(item) }}
-              </div>
-              <div class="library-item-footer">
-                <div class="vault-quick-copy-group" @click.stop>
-                  <button
-                    v-for="field in quickFields(item)"
-                    :key="field.key"
-                    type="button"
-                    class="vault-mini-chip-btn"
-                    :disabled="Boolean(copyingField)"
-                    @click="quickCopy(item, field.key)"
-                  >
-                    <Check
-                      v-if="copiedField === `${item.id}:${field.key}`"
-                      :size="11"
-                      style="color: var(--accent-primary)"
-                    />
-                    <Copy v-else :size="11" />
-                    <span>{{
-                      copiedField === `${item.id}:${field.key}` ? t("resourceLibrary.copied") : field.label
-                    }}</span>
-                  </button>
-                </div>
-              </div>
-            </article>
+                </button>
+
+                <span class="vault-item-kind">{{ t(`vault.types.${item.credentialType}`) }}</span>
+
+                <span class="library-item-desc vault-card-desc">{{ getItemSubtitle(item) }}</span>
+              </li>
+            </ul>
           </div>
         </aside>
 
         <!-- 右侧工作区：详情/编辑/空状态 -->
         <main class="library-detail" :aria-label="t('resourceLibrary.detail')">
-          <button v-if="selectedItem || isEditing" class="library-button detail-back" @click="closeDetail">
+          <button
+            v-if="selectedItem || isEditing"
+            type="button"
+            class="library-button detail-back"
+            @click="closeDetail"
+          >
             {{ t("resourceLibrary.back") }}
           </button>
 
@@ -499,6 +568,7 @@ async function handleSaveItem(payload: any, id?: string) {
             :saving="isSaving"
             @close="closeEditor"
             @save="handleSaveItem"
+            @dirty-change="formDirty = $event"
           />
 
           <!-- 状态 4.2: 凭据卡片详情 -->
@@ -514,12 +584,12 @@ async function handleSaveItem(payload: any, id?: string) {
           <!-- 状态 4.3: 未选中 Empty State -->
           <div v-else class="library-empty-workspace">
             <div class="library-empty-glow-icon">
-              <ShieldCheck :size="32" />
+              <ShieldCheck :size="32" aria-hidden="true" />
             </div>
             <h3>{{ t("resourceLibrary.selectCredential") }}</h3>
             <p>{{ t("resourceLibrary.selectCredentialDesc") }}</p>
             <button type="button" class="library-button primary" @click="openCreate">
-              <Plus :size="15" />
+              <Plus :size="15" aria-hidden="true" />
               <span>{{ t("vault.newItem") }}</span>
             </button>
           </div>
@@ -527,43 +597,201 @@ async function handleSaveItem(payload: any, id?: string) {
       </div>
     </div>
 
-    <!-- 高危注销确认 原生模态弹窗 -->
-    <dialog ref="resetDialogRef" class="native-modal" :aria-labelledby="resetDialogTitleId" :closedby="resetClosedBy">
-      <div v-if="showResetConfirm" class="reset-modal-card">
-        <div class="reset-modal-header">
-          <h3 :id="resetDialogTitleId">高危操作：注销保险箱</h3>
-          <button type="button" class="close-btn" :aria-label="t('common.close')" @click="closeResetConfirm">
+    <!-- 统一确认弹窗（删除凭据 / 放弃未保存变更） -->
+    <ConfirmDialog
+      :visible="confirmDialogState.visible"
+      :title="confirmDialogState.title"
+      :message="confirmDialogState.message"
+      :confirm-text="confirmDialogState.confirmText"
+      :danger="confirmDialogState.danger"
+      @confirm="resolveConfirm(true)"
+      @cancel="resolveConfirm(false)"
+    />
+
+    <!-- 高危注销确认 原生模态弹窗：统一复用全局 .modal-card 体系 -->
+    <dialog
+      ref="resetDialogRef"
+      class="native-modal"
+      :aria-labelledby="resetDialogTitleId"
+      :aria-describedby="resetDialogDescId"
+      :closedby="resetClosedBy"
+    >
+      <form v-if="showResetConfirm" class="modal-card reset-dialog-card" @submit.prevent="executeReset">
+        <header class="modal-header">
+          <div class="confirm-dialog-title-group">
+            <span class="confirm-dialog-icon is-danger" aria-hidden="true">
+              <AlertCircle :size="18" />
+            </span>
+            <h3 :id="resetDialogTitleId">高危操作：注销保险箱</h3>
+          </div>
+          <button type="button" class="btn-close" :aria-label="t('common.close')" @click="closeResetConfirm">
             <X :size="18" aria-hidden="true" />
           </button>
-        </div>
-        <div class="reset-modal-body">
-          <p class="reset-warning-text">
+        </header>
+        <div class="modal-body reset-dialog-body">
+          <p :id="resetDialogDescId" class="reset-warning-text">
             此操作将<strong>永久删除</strong>保险箱内的【所有凭据数据】，且<strong>无法恢复</strong>！
           </p>
-          <div class="reset-form-group">
-            <label>当前登录密码：</label>
+          <div class="form-group">
+            <label :for="resetPwdId">当前登录密码</label>
             <input
+              :id="resetPwdId"
               v-model="loginPassword"
               type="password"
               placeholder="请输入当前账号的登录密码"
+              autocomplete="current-password"
               autofocus
-              @keyup.enter="executeReset"
+              required
             />
           </div>
-          <div v-if="resetError" class="error-msg" style="margin-top: 8px">{{ resetError }}</div>
+          <div v-if="resetError" class="error-msg" role="alert">{{ resetError }}</div>
         </div>
-        <div class="reset-modal-footer">
+        <footer class="modal-footer">
           <button type="button" class="btn-secondary" @click="closeResetConfirm">
             {{ t("common.cancel") }}
           </button>
-          <button type="button" class="btn-danger" :disabled="loading" @click="executeReset">确认注销</button>
-        </div>
-      </div>
+          <button type="submit" class="btn-primary danger-submit" :disabled="loading">确认注销</button>
+        </footer>
+      </form>
     </dialog>
   </section>
 </template>
 
 <style scoped>
+/* 保留全屏工作台宽度，适度收窄左侧列表至 348px 并加强右侧工作区呼吸感 */
+.vault-page .library-header {
+  padding: 14px 24px;
+}
+
+@media (min-width: 861px) {
+  .vault-page .library-split {
+    grid-template-columns: 348px minmax(0, 1fr);
+  }
+}
+
+.vault-page .library-detail {
+  padding: 28px 40px;
+}
+
+.vault-search-clear {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all var(--transition-fast);
+}
+
+.vault-search-clear:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.vault-item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 统一双行网格卡片：图标占左侧两行，标题与类型标签对齐首行，分类/服务摘要占次行，保证全列卡片风格完全一致 */
+.vault-item-card {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  grid-template-rows: auto 20px;
+  column-gap: 10px;
+  row-gap: 4px;
+  align-items: center;
+  padding: 11px 12px 11px 14px;
+  cursor: default;
+}
+
+.vault-card-icon {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  align-self: center;
+  pointer-events: none;
+}
+
+.vault-card-trigger {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vault-card-trigger::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+}
+
+.vault-card-trigger:focus-visible {
+  outline: none;
+}
+
+.vault-card-trigger:focus-visible::after {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+.vault-item-kind {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  font-size: 10.5px;
+  line-height: 1.3;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+:root.light-theme .vault-item-kind {
+  background: rgba(0, 0, 0, 0.035);
+}
+
+.vault-item-card.selected .vault-item-kind {
+  background: rgba(10, 132, 255, 0.14);
+  border-color: rgba(10, 132, 255, 0.28);
+  color: #5ac8fa;
+  font-weight: 500;
+}
+
+:root.light-theme .vault-item-card.selected .vault-item-kind {
+  color: #007aff;
+}
+
+.vault-card-desc {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  min-width: 0;
+  pointer-events: none;
+}
+
+/* 锁屏 / 初始化鉴权卡片 */
 .vault-auth-screen {
   margin: auto;
   display: flex;
@@ -575,7 +803,7 @@ async function handleSaveItem(payload: any, id?: string) {
 
 .vault-auth-card {
   width: 100%;
-  max-width: 380px;
+  max-width: 390px;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -648,24 +876,32 @@ async function handleSaveItem(payload: any, id?: string) {
   align-items: center;
 }
 
-.password-input-wrapper input {
+.password-input-wrapper input,
+.reset-dialog-body .form-group input {
   width: 100%;
   height: 38px;
-  padding: 0 38px 0 12px;
+  padding: 0 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
+  font: inherit;
   font-size: 13.5px;
   outline: none;
   transition: all var(--transition-fast);
 }
 
-:root.light-theme .password-input-wrapper input {
+.password-input-wrapper input {
+  padding-right: 38px;
+}
+
+:root.light-theme .password-input-wrapper input,
+:root.light-theme .reset-dialog-body .form-group input {
   background: rgba(0, 0, 0, 0.03);
 }
 
-.password-input-wrapper input:focus {
+.password-input-wrapper input:focus,
+.reset-dialog-body .form-group input:focus {
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
@@ -719,154 +955,43 @@ async function handleSaveItem(payload: any, id?: string) {
   text-decoration: underline;
 }
 
-/* 列表卡片内部视觉元素 */
-.vault-item-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+/* 注销弹窗：复用全局 .modal-card 结构并保留红色边框强调 */
+.reset-dialog-card {
+  width: min(440px, calc(100vw - 48px));
+  max-width: 440px;
+  border-color: rgba(255, 69, 58, 0.32);
 }
 
-.vault-list-icon {
-  width: 18px;
-  height: 18px;
-  object-fit: contain;
-  border-radius: 4px;
-  flex-shrink: 0;
+.reset-dialog-card .modal-header {
+  border-bottom: none;
+  padding: 20px 24px 0;
 }
 
-.vault-list-icon-fallback {
-  color: var(--accent-primary);
-  flex-shrink: 0;
-}
-
-.vault-quick-copy-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.vault-mini-chip-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-secondary);
-  font-size: 11px;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-:root.light-theme .vault-mini-chip-btn {
-  background: rgba(0, 0, 0, 0.03);
-}
-
-.vault-mini-chip-btn:hover {
-  background: var(--bg-surface-hover);
-  color: var(--text-primary);
-  border-color: var(--accent-primary);
-}
-
-/* 重置弹窗样式 */
-.reset-modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 20px;
-}
-
-.reset-modal-card {
-  width: min(440px, 100%);
-  background: var(--bg-panel);
-  border: 1px solid rgba(255, 69, 58, 0.3);
-  border-radius: var(--radius-md);
-  padding: 24px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-}
-
-.reset-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.reset-modal-header h3 {
-  margin: 0;
-  font-size: 16px;
+.reset-dialog-card .modal-header h3 {
+  font-size: 17px;
   color: var(--danger);
 }
 
-.reset-modal-header .close-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
+.reset-dialog-body {
+  padding: 14px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .reset-warning-text {
-  font-size: 13px;
-  color: var(--text-primary);
-  line-height: 1.5;
-  margin: 0 0 16px;
-}
-
-.reset-form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.reset-form-group label {
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--text-secondary);
+  line-height: 1.6;
+  margin: 0;
 }
 
-.reset-form-group input {
-  height: 36px;
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.05);
+.reset-warning-text strong {
   color: var(--text-primary);
-  font-size: 13px;
-  outline: none;
 }
 
-.reset-modal-footer {
-  margin-top: 20px;
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.btn-secondary {
-  padding: 7px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 12.5px;
-}
-
-.btn-danger {
-  padding: 7px 16px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--danger);
-  color: #ffffff;
-  cursor: pointer;
-  font-size: 12.5px;
-  font-weight: 500;
+.reset-dialog-card .modal-footer {
+  border-top: none;
+  padding: 0 24px 20px;
 }
 </style>
