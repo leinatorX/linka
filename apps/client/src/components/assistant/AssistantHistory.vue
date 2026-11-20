@@ -145,7 +145,7 @@ function handleCancelDeleteConversation() {
     </div>
     <ConfirmDialog
       :visible="Boolean(pendingDeleteConversation)"
-      :title="t('common.delete')"
+      :title="t('common.confirmDelete')"
       :message="pendingDeleteConversation ? `删除历史记录“${pendingDeleteConversation.title}”？` : ''"
       :confirm-text="t('common.delete')"
       @confirm="handleConfirmDeleteConversation"

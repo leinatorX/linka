@@ -18,6 +18,8 @@ export interface AppConfig {
   allowedOrigins: string[];
   /** 是否信任反向代理透传的 X-Forwarded-For，决定限流取到的客户端 IP 是否准确。 */
   trustProxy: boolean;
+  /** 是否允许域名解析到 198.18.0.0/15 代理 Fake-IP 网段（常见于本机 Clash/Mihomo/Surge TUN 模式）。 */
+  allowFakeIp: boolean;
 }
 
 function findWorkspaceRoot(startDir: string) {
@@ -104,6 +106,14 @@ function resolveTrustProxy() {
   return typeof raw === "string" && ["1", "true", "yes", "on"].includes(raw.trim().toLowerCase());
 }
 
+function resolveAllowFakeIp() {
+  const raw = process.env.LINKA_ALLOW_FAKE_IP;
+  if (typeof raw === "string") {
+    return !["0", "false", "no", "off"].includes(raw.trim().toLowerCase());
+  }
+  return true;
+}
+
 export const config: AppConfig = {
   port: Number(process.env.LINKA_PORT ?? 3030),
   host: process.env.LINKA_HOST ?? "0.0.0.0",
@@ -117,5 +127,6 @@ export const config: AppConfig = {
   defaultPassword: process.env.LINKA_DEFAULT_PASSWORD ?? "linka123456",
   enableDocs: resolveEnableDocs(),
   allowedOrigins: resolveAllowedOrigins(),
-  trustProxy: resolveTrustProxy()
+  trustProxy: resolveTrustProxy(),
+  allowFakeIp: resolveAllowFakeIp()
 };

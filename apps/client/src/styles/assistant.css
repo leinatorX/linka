@@ -34,11 +34,13 @@
 .assistant-brand-icon {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: 50%;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
-.assistant-brand-icon img {
+.assistant-brand-icon img,
+.assistant-brand-icon svg {
   width: 100%;
   height: 100%;
   display: block;

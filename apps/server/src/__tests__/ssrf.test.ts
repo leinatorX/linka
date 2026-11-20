@@ -69,6 +69,16 @@ describe("assertPublicUrl", () => {
     lookupMock.mockRejectedValue(new Error("ENOTFOUND"));
     await expect(assertPublicUrl("https://unknown.example.com/")).rejects.toBeInstanceOf(BlockedUrlError);
   });
+
+  it("直接访问 198.18/15 字面量 IP 始终拦截，但域名解析到 Fake-IP 时按 allowFakeIp 策略放行或拦截", async () => {
+    await expect(assertPublicUrl("http://198.18.0.19/", { allowFakeIp: true })).rejects.toBeInstanceOf(BlockedUrlError);
+
+    lookupMock.mockResolvedValue([{ address: "198.18.0.19", family: 4 }]);
+    await expect(assertPublicUrl("https://github.com/", { allowFakeIp: true })).resolves.toBeInstanceOf(URL);
+    await expect(assertPublicUrl("https://github.com/", { allowFakeIp: false })).rejects.toBeInstanceOf(
+      BlockedUrlError
+    );
+  });
 });
 
 describe("safeFetch", () => {

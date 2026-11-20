@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { X } from "@lucide/vue";
+import { AlertCircle, X } from "@lucide/vue";
 import { ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import { useNativeDialog } from "../../composables/useNativeDialog";
@@ -45,15 +45,20 @@ const { closedByAttr } = useNativeDialog(
     :aria-describedby="descId"
     :closedby="closedByAttr"
   >
-    <div v-if="visible" class="modal-card delete-provider-modal">
+    <div v-if="visible" class="modal-card confirm-dialog-card">
       <header class="modal-header">
-        <h3 :id="titleId">{{ title }}</h3>
+        <div class="confirm-dialog-title-group">
+          <span class="confirm-dialog-icon" :class="danger ? 'is-danger' : 'is-info'" aria-hidden="true">
+            <AlertCircle :size="18" />
+          </span>
+          <h3 :id="titleId">{{ title }}</h3>
+        </div>
         <button type="button" class="btn-close" :aria-label="t('common.close')" @click="$emit('cancel')">
           <X :size="20" aria-hidden="true" />
         </button>
       </header>
       <div class="modal-body">
-        <p :id="descId" class="delete-provider-message">{{ message }}</p>
+        <p :id="descId" class="confirm-dialog-message">{{ message }}</p>
       </div>
       <footer class="modal-footer">
         <!-- 破坏性确认弹窗默认将焦点放在安全的取消按钮，防止误触回车 -->

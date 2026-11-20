@@ -209,9 +209,8 @@ dialog.native-modal[open] {
   animation: modalSlideUp var(--transition-spring);
 }
 
-/* 使用低权重 :where() 设置默认弹窗宽度，方便大尺寸业务弹窗按需覆盖 */
+/* 禁用原生 <dialog> 内卡片的重复入场动画；默认宽度由 .modal-card 提供，保持低权重便于大尺寸弹窗覆盖 */
 :where(dialog.native-modal) .modal-card {
-  width: min(480px, calc(100vw - 48px));
   animation: none;
 }
 
@@ -221,15 +220,15 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(20px);
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(10px);
   overflow: hidden;
   overscroll-behavior: contain;
   animation: modalFadeIn 0.25s ease-out;
 }
 
 :root.light-theme dialog::backdrop {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.34);
 }
 
 /* Add Bookmark Modal */
@@ -254,9 +253,10 @@ dialog::backdrop {
 }
 
 .modal-card {
-  width: 100%;
+  width: min(480px, calc(100vw - 48px));
   max-width: 480px;
   background: var(--bg-panel);
+  backdrop-filter: blur(24px);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
@@ -301,15 +301,24 @@ dialog::backdrop {
 }
 
 @keyframes modalFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes modalSlideUp {
-  from { transform: scale(0.9) translateY(40px); opacity: 0; }
-  to { transform: scale(1) translateY(0); opacity: 1; }
+  from {
+    transform: scale(0.9) translateY(40px);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
 }
-
 
 .modal-two-actions .btn-secondary,
 .modal-two-actions .btn-primary {
@@ -351,20 +360,93 @@ dialog::backdrop {
   line-height: 1.4;
 }
 
-.delete-provider-modal {
-  max-width: 400px;
+/* 轻量确认弹窗：使用一体式留白与清晰层级，避免短文案被上下分割线切割得过于局促 */
+.modal-card:is(.confirm-dialog-card, .delete-provider-modal) {
+  width: min(420px, calc(100vw - 48px));
+  max-width: 420px;
 }
 
+.modal-card:is(.confirm-dialog-card, .delete-provider-modal) .modal-header {
+  padding: 20px 24px 0;
+  border-bottom: none;
+  align-items: center;
+}
+
+.modal-card:is(.confirm-dialog-card, .delete-provider-modal) .modal-header h3 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+.confirm-dialog-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.confirm-dialog-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.confirm-dialog-icon.is-danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.confirm-dialog-icon.is-info {
+  background: rgba(10, 132, 255, 0.14);
+  color: var(--accent-primary);
+}
+
+.modal-card:is(.confirm-dialog-card, .delete-provider-modal) .modal-body {
+  padding: 12px 24px 22px;
+}
+
+.confirm-dialog-message,
 .delete-provider-message {
   color: var(--text-secondary);
   font-size: 14px;
   margin: 0;
-  line-height: 1.5;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
-.danger-submit {
+/* 对齐带有图标徽章的标题文字，让正文视觉左边界与标题一致 */
+.confirm-dialog-card .confirm-dialog-message {
+  padding-left: 42px;
+}
+
+@media (max-width: 480px) {
+  .confirm-dialog-card .confirm-dialog-message {
+    padding-left: 0;
+  }
+}
+
+.modal-card:is(.confirm-dialog-card, .delete-provider-modal) .modal-footer {
+  padding: 0 24px 20px;
+  border-top: none;
+  gap: 10px;
+}
+
+.modal-card:is(.confirm-dialog-card, .delete-provider-modal) .modal-footer :is(.btn-secondary, .btn-primary) {
+  min-width: 78px;
+}
+
+/* 去除常驻荧光光晕并覆盖 .btn-primary 的蓝色 hover 阴影，保持与次级按钮一致的质感 */
+.btn-primary.danger-submit {
   background: var(--danger);
-  box-shadow: 0 0 12px rgba(239, 68, 68, 0.4);
+  box-shadow: 0 2px 8px rgba(255, 69, 58, 0.24);
+}
+
+.btn-primary.danger-submit:hover:not(:disabled) {
+  box-shadow: 0 4px 12px rgba(255, 69, 58, 0.36);
 }
 
 .btn-primary.icon-btn {

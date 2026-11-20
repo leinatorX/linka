@@ -10,28 +10,45 @@ export interface PageMetadata {
   textSample: string;
 }
 
+const BROWSER_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+
 function decodeHtml(value: string): string {
   return value
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&#39;|&#x27;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&#(\d+);/g, (_, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) ? String.fromCodePoint(n) : _;
+    })
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function pickMeta(html: string, names: string[]): string {
-  for (const name of names) {
-    const patterns = [
-      new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']+)["'][^>]*>`, "i"),
-      new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:name|property)=["']${name}["'][^>]*>`, "i")
-    ];
+function readTagAttr(tag: string, attrName: string): string {
+  const doubleQuoted = tag.match(new RegExp(`\\b${attrName}\\s*=\\s*"([^"]*)"`, "i"));
+  if (doubleQuoted?.[1] !== undefined) return doubleQuoted[1];
+  const singleQuoted = tag.match(new RegExp(`\\b${attrName}\\s*=\\s*'([^']*)'`, "i"));
+  if (singleQuoted?.[1] !== undefined) return singleQuoted[1];
+  const unquoted = tag.match(new RegExp(`\\b${attrName}\\s*=\\s*([^\\s"'=<>` + "`" + `]+)`, "i"));
+  return unquoted?.[1] ?? "";
+}
 
-    for (const pattern of patterns) {
-      const match = html.match(pattern);
-      if (match?.[1]) {
-        return decodeHtml(match[1]);
+function pickMeta(html: string, names: string[]): string {
+  const targetNames = new Set(names.map((item) => item.toLowerCase()));
+  const metas = html.match(/<meta\b[^>]*>/gi) ?? [];
+
+  for (const name of names) {
+    const expected = name.toLowerCase();
+    for (const tag of metas) {
+      const attrName = (readTagAttr(tag, "name") || readTagAttr(tag, "property")).toLowerCase();
+      if (attrName === expected && targetNames.has(attrName)) {
+        const content = decodeHtml(readTagAttr(tag, "content"));
+        if (content) return content;
       }
     }
   }
@@ -51,18 +68,75 @@ function absolutize(baseUrl: string, value: string): string {
   }
 }
 
-function domainIconUrl(domain: string): string {
-  return `https://icons.duckduckgo.com/ip3/${domain}.ico`;
+export function fallbackFaviconUrl(pageUrl: string): string {
+  try {
+    return `${new URL(pageUrl).origin}/favicon.ico`;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 提取网页图标，显式跳过 Safari 单色模板 mask-icon（在暗色背景卡片上会发黑），
+ * 优先匹配标准 icon / shortcut icon，其次 apple-touch-icon / fluid-icon，最后回退到站点 /favicon.ico。
+ */
+function pickFaviconUrl(html: string, pageUrl: string): string {
+  const links = html.match(/<link\b[^>]*>/gi) ?? [];
+  let primaryIcon = "";
+  let secondaryIcon = "";
+
+  for (const tag of links) {
+    const rel = readTagAttr(tag, "rel").toLowerCase();
+    const href = readTagAttr(tag, "href").trim();
+    if (!rel || !href) continue;
+
+    const tokens = rel.split(/\s+/);
+    if (tokens.includes("mask-icon")) continue;
+
+    const resolved = absolutize(pageUrl, href);
+    if (!resolved) continue;
+
+    if (tokens.includes("icon")) {
+      // 优先选择 SVG 或常规 icon，避免后续低优先级标签覆盖首个有效 icon
+      if (!primaryIcon || href.toLowerCase().endsWith(".svg")) {
+        primaryIcon = resolved;
+        if (href.toLowerCase().endsWith(".svg")) break;
+      }
+    } else if (!secondaryIcon && tokens.some((token) => token.includes("icon"))) {
+      secondaryIcon = resolved;
+    }
+  }
+
+  return primaryIcon || secondaryIcon || fallbackFaviconUrl(pageUrl);
 }
 
 function extractTextSample(html: string): string {
+  // 先剔除脚本、样式、SVG 与注释，防止正文中夹杂大量脚本/路径占用采样窗口
   return decodeHtml(
     html
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<(script|style|svg|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
       .replace(/<[^>]+>/g, " ")
-      .slice(0, 6000)
-  ).slice(0, 1200);
+      .slice(0, 20000)
+  ).slice(0, 1500);
+}
+
+export function extractMetadataFromHtml(html: string, pageUrl: string): PageMetadata {
+  const domain = getDomain(pageUrl);
+  const title =
+    decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "") ||
+    pickMeta(html, ["og:title", "twitter:title"]);
+  const description = pickMeta(html, ["description", "og:description", "twitter:description"]);
+  const coverImage = pickMeta(html, ["og:image", "twitter:image"]);
+
+  return {
+    title: title || domain,
+    description,
+    faviconUrl: pickFaviconUrl(html, pageUrl),
+    coverImageUrl: absolutize(pageUrl, coverImage),
+    domain,
+    textSample: extractTextSample(html)
+  };
 }
 
 export async function fetchPageMetadata(url: string): Promise<PageMetadata> {
@@ -74,34 +148,21 @@ export async function fetchPageMetadata(url: string): Promise<PageMetadata> {
     const response = await safeFetch(url, {
       signal: controller.signal,
       headers: {
-        "user-agent": "Linka/0.1 bookmark organizer",
-        accept: "text/html,application/xhtml+xml"
+        "user-agent": BROWSER_USER_AGENT,
+        accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "accept-language": "zh-CN,zh;q=0.9,en;q=0.8"
       }
     });
 
     const contentType = response.headers.get("content-type") ?? "";
-    if (!response.ok || !contentType.includes("text/html")) {
-      throw new Error("网页不可访问或不是 HTML 页面");
+    if (!response.ok || !contentType.toLowerCase().includes("text/html")) {
+      throw new Error(
+        `网页不可访问或不是 HTML 页面（status=${response.status}, content-type=${contentType || "unknown"}）`
+      );
     }
 
     const html = (await response.text()).slice(0, 600000);
-    const title = decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
-    const description = pickMeta(html, ["description", "og:description", "twitter:description"]);
-    const favicon = html.match(
-      /<link[^>]+(?:rel=["'][^"']*icon[^"']*["'][^>]+href=["']([^"']+)["']|href=["']([^"']+)["'][^>]+rel=["'][^"']*icon[^"']*["'])[^>]*>/i
-    );
-    const coverImage = pickMeta(html, ["og:image", "twitter:image"]);
-    const domain = getDomain(url);
-    const faviconUrl = absolutize(url, favicon?.[1] ?? favicon?.[2] ?? "") || domainIconUrl(domain);
-
-    return {
-      title: title || domain,
-      description,
-      faviconUrl,
-      coverImageUrl: absolutize(url, coverImage),
-      domain,
-      textSample: extractTextSample(html)
-    };
+    return extractMetadataFromHtml(html, response.url || url);
   } finally {
     clearTimeout(timeout);
   }

@@ -125,8 +125,12 @@ function handleCancelDelete() {
 
     <ConfirmDialog
       :visible="Boolean(pendingDeleteBookmark)"
-      :title="t('library.delete')"
-      :message="t('library.deleteConfirm')"
+      :title="t('library.deleteTitle')"
+      :message="
+        pendingDeleteBookmark
+          ? t('library.deleteConfirmTarget', { name: pendingDeleteBookmark.title || pendingDeleteBookmark.domain })
+          : t('library.deleteConfirm')
+      "
       :confirm-text="t('common.delete')"
       @confirm="handleConfirmDelete"
       @cancel="handleCancelDelete"

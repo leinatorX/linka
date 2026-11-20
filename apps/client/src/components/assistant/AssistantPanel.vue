@@ -35,6 +35,7 @@ import type { AssistantUiMessage } from "../../composables/useAssistant";
 import type { AiModelConfig, AssistantAttachment, AssistantConversation, Bookmark, Category } from "../../types";
 import { listBookmarks, listCategories } from "../../api";
 
+import AssistantBotAvatar from "./AssistantBotAvatar.vue";
 import AssistantHistory from "./AssistantHistory.vue";
 import AssistantMessages from "./AssistantMessages.vue";
 
@@ -694,11 +695,13 @@ const previewImageUrl = ref<string | null>(null);
 <template>
   <button
     v-show="!assistantOpen && !isSettingsPage"
+    type="button"
     class="assistant-fab"
     :title="t('assistant.summon')"
+    :aria-label="t('assistant.summon')"
     @click="assistantOpen = true"
   >
-    <img src="/assistant-bot.png" alt="Linka AI" />
+    <AssistantBotAvatar />
   </button>
 
   <transition name="fade">
@@ -716,7 +719,7 @@ const previewImageUrl = ref<string | null>(null);
       ></div>
       <div class="assistant-header">
         <div class="brand-icon assistant-brand-icon">
-          <img src="/assistant-bot.png" alt="Linka AI" />
+          <AssistantBotAvatar :looking="isAssistantLoading" />
         </div>
         <div class="assistant-header-text">
           <h2>Linka AI</h2>

@@ -6,6 +6,7 @@
 
 import dns from "node:dns/promises";
 import net from "node:net";
+import { config } from "../config.js";
 
 export class BlockedUrlError extends Error {
   constructor(message: string) {
@@ -15,6 +16,10 @@ export class BlockedUrlError extends Error {
 }
 
 // IPv4 禁止区间：[起始地址, 结束地址, 说明]，地址均为 32 位无符号整数。
+// 198.18.0.0/15（Fake-IP / 基准测试保留）单独判定：字面量 IP 始终禁止，域名解析则按 allowFakeIp 开关放行。
+const BENCHMARK_FAKE_IP_START = 0xc6120000;
+const BENCHMARK_FAKE_IP_END = 0xc613ffff;
+
 const IPV4_BLOCKED_RANGES: Array<[number, number, string]> = [
   [0x00000000, 0x00ffffff, "0.0.0.0/8 本网络地址"],
   [0x0a000000, 0x0affffff, "10.0.0.0/8 私有网络"],
@@ -25,7 +30,6 @@ const IPV4_BLOCKED_RANGES: Array<[number, number, string]> = [
   [0xc0000000, 0xc00000ff, "192.0.0.0/24 IETF 协议保留"],
   [0xc0000200, 0xc00002ff, "192.0.2.0/24 文档保留"],
   [0xc0a80000, 0xc0a8ffff, "192.168.0.0/16 私有网络"],
-  [0xc6120000, 0xc613ffff, "198.18.0.0/15 基准测试保留"],
   [0xc6336400, 0xc63364ff, "198.51.100.0/24 文档保留"],
   [0xcb007100, 0xcb0071ff, "203.0.113.0/24 文档保留"],
   [0xe0000000, 0xffffffff, "224.0.0.0/4 组播及保留地址"]
@@ -142,12 +146,15 @@ function parseIPv6(value: string): bigint | null {
 }
 
 /** 判断一个 IP 字面量是否落在禁止区间内。 */
-function isBlockedIpLiteral(host: string): string | null {
+function isBlockedIpLiteral(host: string, allowBenchmarkFakeIp: boolean): string | null {
   const version = net.isIP(host);
   if (version === 4) {
     const address = parseIPv4(host);
     if (address === null) {
       return "无法解析的 IPv4 地址";
+    }
+    if (!allowBenchmarkFakeIp && address >= BENCHMARK_FAKE_IP_START && address <= BENCHMARK_FAKE_IP_END) {
+      return "198.18.0.0/15 基准测试保留";
     }
     for (const [start, end, reason] of IPV4_BLOCKED_RANGES) {
       if (address >= start && address <= end) {
@@ -169,6 +176,9 @@ function isBlockedIpLiteral(host: string): string | null {
     const nat64Prefix = (0x0064n << 112n) | (0xff9bn << 96n);
     if ((address & mappedPrefix) === mappedPrefix || (address & nat64Prefix) === nat64Prefix) {
       const embedded = Number(address & 0xffffffffn) >>> 0;
+      if (!allowBenchmarkFakeIp && embedded >= BENCHMARK_FAKE_IP_START && embedded <= BENCHMARK_FAKE_IP_END) {
+        return "198.18.0.0/15 基准测试保留（IPv4 映射地址）";
+      }
       for (const [start, end, reason] of IPV4_BLOCKED_RANGES) {
         if (embedded >= start && embedded <= end) {
           return `${reason}（IPv4 映射地址）`;
@@ -215,12 +225,18 @@ async function resolveHostAddresses(hostname: string): Promise<string[]> {
   return addresses;
 }
 
+export interface AssertPublicUrlOptions {
+  /** 是否允许域名经 DNS 解析到 198.18.0.0/15 Fake-IP；字面量 IP 始终禁止。 */
+  allowFakeIp?: boolean;
+}
+
 /**
  * 校验一个待请求的 URL 是否指向公网地址。
  * 校验分两层：字面量 IP 直接判定；域名先做 DNS 解析再对解析结果逐个判定。
  * @returns 校验通过返回解析后的 URL；被拦截则抛出 BlockedUrlError。
  */
-export async function assertPublicUrl(rawUrl: string): Promise<URL> {
+export async function assertPublicUrl(rawUrl: string, options: AssertPublicUrlOptions = {}): Promise<URL> {
+  const allowFakeIp = options.allowFakeIp ?? config.allowFakeIp;
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());
@@ -238,9 +254,9 @@ export async function assertPublicUrl(rawUrl: string): Promise<URL> {
     throw new BlockedUrlError("目标地址缺少主机名。");
   }
 
-  // 主机名本身是 IP 字面量时无需 DNS，直接判定。
+  // 主机名本身是 IP 字面量时无需 DNS，直接判定；直接输入 198.18.0.0/15 字面量始终拦截。
   if (net.isIP(hostname)) {
-    const reason = isBlockedIpLiteral(hostname);
+    const reason = isBlockedIpLiteral(hostname, false);
     if (reason) {
       throw new BlockedUrlError(`出于安全原因，不允许访问内网地址（${reason}）。`);
     }
@@ -249,7 +265,7 @@ export async function assertPublicUrl(rawUrl: string): Promise<URL> {
 
   const addresses = await resolveHostAddresses(hostname);
   for (const address of addresses) {
-    const reason = isBlockedIpLiteral(address);
+    const reason = isBlockedIpLiteral(address, allowFakeIp);
     if (reason) {
       throw new BlockedUrlError(`出于安全原因，不允许访问内网地址（${reason}）。`);
     }
@@ -261,6 +277,8 @@ export async function assertPublicUrl(rawUrl: string): Promise<URL> {
 export interface SafeFetchOptions extends RequestInit {
   /** 允许跟随的重定向次数上限，默认为 3。 */
   maxRedirects?: number;
+  /** 是否允许域名经 DNS 解析到 198.18.0.0/15 Fake-IP。 */
+  allowFakeIp?: boolean;
 }
 
 /**
@@ -268,11 +286,11 @@ export interface SafeFetchOptions extends RequestInit {
  * 避免攻击者用「公网 URL → 302 → 内网地址」的方式绕过字面量检查。
  */
 export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}): Promise<Response> {
-  const { maxRedirects = 3, ...init } = options;
+  const { maxRedirects = 3, allowFakeIp, ...init } = options;
   let currentUrl = rawUrl;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const target = await assertPublicUrl(currentUrl);
+    const target = await assertPublicUrl(currentUrl, { allowFakeIp });
     const response = await fetch(target.toString(), {
       ...init,
       redirect: "manual"

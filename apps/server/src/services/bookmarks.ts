@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { db, type BookmarkRecord, toBookmark } from "../db.js";
 import { classifyBookmark } from "./ai.js";
 import { ensureCategory, getCategoryNames, normalizeCategoryName } from "./categories.js";
-import { fetchPageMetadata } from "./metadata.js";
+import { fallbackFaviconUrl, fetchPageMetadata } from "./metadata.js";
 import { getDomain, normalizeUrl } from "../utils/url.js";
 import { generateEmbedding, calculateKeywordScore, cosineSimilarity, calculateHybridScore } from "./vector.js";
 import { upsertBookmarkVectorRecord, getAllBookmarkVectorRecords } from "../db.js";
@@ -120,12 +120,13 @@ export async function createBookmark(input: BookmarkInput) {
   let metadata;
   try {
     metadata = await fetchPageMetadata(normalizedUrl);
-  } catch {
+  } catch (error) {
+    console.warn(`[bookmarks] 抓取网页元数据失败 (${normalizedUrl}):`, error instanceof Error ? error.message : error);
     const domain = getDomain(normalizedUrl);
     metadata = {
       title: input.title || domain,
       description: "",
-      faviconUrl: `https://icons.duckduckgo.com/ip3/${domain}.ico`,
+      faviconUrl: fallbackFaviconUrl(normalizedUrl),
       coverImageUrl: "",
       domain,
       textSample: ""

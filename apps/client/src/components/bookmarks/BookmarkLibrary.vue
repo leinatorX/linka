@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, Bot, Edit2, Pin, Trash2 } from "@lucide/vue";
+import { Archive, Bookmark as BookmarkIcon, Edit2, FolderOpen, Pin, Trash2 } from "@lucide/vue";
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../common/ConfirmDialog.vue";
@@ -139,15 +139,35 @@ function handleCancelDelete() {
       </transition-group>
 
       <div v-else class="empty-state">
-        <Bot :size="48" color="var(--text-tertiary)" class="empty-state-icon" />
+        <!-- 首页空状态使用书签图标，分类空状态使用文件夹图标，与导航语义保持一致 -->
+        <BookmarkIcon
+          v-if="selectedCategory === '首页'"
+          :size="48"
+          :stroke-width="1.5"
+          color="var(--text-tertiary)"
+          class="empty-state-icon"
+          aria-hidden="true"
+        />
+        <FolderOpen
+          v-else
+          :size="48"
+          :stroke-width="1.5"
+          color="var(--text-tertiary)"
+          class="empty-state-icon"
+          aria-hidden="true"
+        />
         <h2>{{ selectedCategory === "首页" ? t("library.emptyHomeTitle") : t("library.emptyCategoryTitle") }}</h2>
         <p>{{ selectedCategory === "首页" ? t("library.emptyHomeDesc") : t("library.emptyCategoryDesc") }}</p>
       </div>
     </section>
     <ConfirmDialog
       :visible="Boolean(pendingDeleteBookmark)"
-      :title="t('library.delete')"
-      :message="t('library.deleteConfirm')"
+      :title="t('library.deleteTitle')"
+      :message="
+        pendingDeleteBookmark
+          ? t('library.deleteConfirmTarget', { name: pendingDeleteBookmark.title || pendingDeleteBookmark.domain })
+          : t('library.deleteConfirm')
+      "
       :confirm-text="t('common.delete')"
       @confirm="handleConfirmDelete"
       @cancel="handleCancelDelete"

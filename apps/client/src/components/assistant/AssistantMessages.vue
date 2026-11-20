@@ -44,7 +44,6 @@ function segments(text: string): RichTextSegment[] {
 <template>
   <div class="message-list">
     <div v-if="assistantMessages.length === 0" class="assistant-welcome">
-      <div class="welcome-avatar"><img src="/assistant-bot.png" alt="Linka AI" /></div>
       <h3>{{ t("assistant.welcome") }}</h3>
     </div>
     <div v-for="(message, index) in assistantMessages" :key="index" class="message" :class="message.role">
