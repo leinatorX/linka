@@ -2,8 +2,9 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { Check, Copy, Download, Edit3, FileCode, Plus, Search, Trash2 } from "@lucide/vue";
+import { Check, Copy, Download, Edit3, Plus, Search, Trash2 } from "@lucide/vue";
 import { useAgentRules } from "../../composables/useAgentRules";
+import AgentRulesIcon from "../common/AgentRulesIcon.vue";
 import AgentRuleForm from "./AgentRuleForm.vue";
 import type { AgentRule, AgentRulePayload } from "../../types";
 import { ClipboardUnavailableError, copyToClipboard } from "../../utils/clipboard";
@@ -146,7 +147,7 @@ function getRuleFilename(rule: AgentRule) {
       <header class="library-header">
         <div class="library-header-title">
           <div class="library-header-icon">
-            <FileCode :size="20" />
+            <AgentRulesIcon :size="20" />
           </div>
           <div>
             <h2>{{ t("agentRules.title") }}</h2>
@@ -204,7 +205,7 @@ function getRuleFilename(rule: AgentRule) {
             </div>
 
             <div v-else-if="rules.length === 0" class="library-empty-workspace">
-              <FileCode :size="36" class="empty-icon" />
+              <AgentRulesIcon :size="36" class="empty-icon" />
               <p>{{ t("agentRules.emptyHint") }}</p>
             </div>
 
@@ -331,7 +332,7 @@ function getRuleFilename(rule: AgentRule) {
           <!-- 状态 3: 未选中项 Empty State -->
           <div v-else class="library-empty-workspace">
             <div class="library-empty-glow-icon">
-              <FileCode :size="32" />
+              <AgentRulesIcon :size="32" />
             </div>
             <h3>{{ t("resourceLibrary.selectRule") }}</h3>
             <p>{{ t("resourceLibrary.selectRuleDesc") }}</p>

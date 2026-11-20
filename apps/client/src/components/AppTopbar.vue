@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Archive, FileCode, LayoutGrid, Moon, Search, ShieldCheck, Sun } from "@lucide/vue";
+import { Archive, LayoutGrid, Moon, Search, ShieldCheck, Sun } from "@lucide/vue";
 import { computed, ref, onMounted, onUnmounted } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
+import AgentRulesIcon from "./common/AgentRulesIcon.vue";
 import type { AuthUser, Category } from "../types";
 import type { ThemeMode } from "../composables/useTheme";
 import { getWeatherSettings, getCurrentWeather } from "../api";
@@ -32,9 +33,9 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
-const weather = ref<{ temp_c: number, condition: { text: string, icon: string } } | null>(null);
+const weather = ref<{ temp_c: number; condition: { text: string; icon: string } } | null>(null);
 const showDateConfig = ref(false);
-const dateFormatConfig = ref('full');
+const dateFormatConfig = ref("full");
 const currentTime = ref(new Date());
 let timeInterval: number;
 
@@ -47,7 +48,7 @@ onMounted(async () => {
   try {
     const { settings } = await getWeatherSettings();
     showDateConfig.value = settings.showDate;
-    dateFormatConfig.value = settings.dateFormat || 'full';
+    dateFormatConfig.value = settings.dateFormat || "full";
     if (settings.enabled && settings.apiKey) {
       const data = await getCurrentWeather();
       weather.value = data.current;
@@ -63,22 +64,43 @@ onUnmounted(() => {
 
 const formattedDatetime = computed(() => {
   const d = currentTime.value;
-  if (dateFormatConfig.value === 'time') {
-    return new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+  if (dateFormatConfig.value === "time") {
+    return new Intl.DateTimeFormat(locale.value, { hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
   }
-  if (dateFormatConfig.value === 'short') {
-    return new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+  if (dateFormatConfig.value === "short") {
+    return new Intl.DateTimeFormat(locale.value, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(d);
   }
-  if (dateFormatConfig.value === 'long') {
-    return new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+  if (dateFormatConfig.value === "long") {
+    return new Intl.DateTimeFormat(locale.value, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(d);
   }
   // full
-  return new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+  return new Intl.DateTimeFormat(locale.value, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).format(d);
 });
 
 const themeTitle = computed(() => {
-  if (props.theme === "light") return t('topbar.themeLight');
-  return t('topbar.themeDark');
+  if (props.theme === "light") return t("topbar.themeLight");
+  return t("topbar.themeDark");
 });
 
 function cycleTheme() {
@@ -101,7 +123,7 @@ function handleFilterWheel(event: WheelEvent) {
 </script>
 
 <template>
-  <header class="topbar" v-if="!isSettingsPage">
+  <header v-if="!isSettingsPage" class="topbar">
     <!-- 左侧：品牌图标及名称 -->
     <RouterLink class="brand" to="/" aria-label="Linka 首页">
       <div class="brand-icon">
@@ -120,7 +142,7 @@ function handleFilterWheel(event: WheelEvent) {
           :class="{ active: !isLibraryPage && !showArchived && selectedCategory === '首页' }"
           to="/"
         >
-          {{ t('topbar.home') }}
+          {{ t("topbar.home") }}
         </RouterLink>
         <RouterLink
           v-for="category in categories"
@@ -162,19 +184,40 @@ function handleFilterWheel(event: WheelEvent) {
           <LayoutGrid :size="18" />
         </button>
 
-        <button class="top-icon" :class="{ active: route.name === 'vault' }" :title="t('vault.title')" @click="$emit('openVault')">
+        <button
+          class="top-icon"
+          :class="{ active: route.name === 'vault' }"
+          :title="t('vault.title')"
+          @click="$emit('openVault')"
+        >
           <ShieldCheck :size="18" />
         </button>
 
-        <button class="top-icon" :class="{ active: route.name === 'rules' }" :title="t('agentRules.title')" @click="$emit('openAgentRules')">
-          <FileCode :size="18" />
+        <button
+          type="button"
+          class="top-icon"
+          :class="{ active: route.name === 'rules' }"
+          :title="t('agentRules.title')"
+          :aria-label="t('agentRules.title')"
+          @click="$emit('openAgentRules')"
+        >
+          <AgentRulesIcon :size="18" />
         </button>
 
-        <button class="top-icon" :class="{ active: showArchived }" :title="showArchived ? t('topbar.viewCurrent') : t('topbar.viewArchived')"
-          @click="$emit('toggleArchived')">
+        <button
+          class="top-icon"
+          :class="{ active: showArchived }"
+          :title="showArchived ? t('topbar.viewCurrent') : t('topbar.viewArchived')"
+          @click="$emit('toggleArchived')"
+        >
           <Archive :size="18" />
         </button>
-        <button class="user-avatar" :title="`${t('topbar.settingsPrefix')}${currentUser.username}`" aria-label="打开设置" @click="$emit('openSettings')">
+        <button
+          class="user-avatar"
+          :title="`${t('topbar.settingsPrefix')}${currentUser.username}`"
+          aria-label="打开设置"
+          @click="$emit('openSettings')"
+        >
           <img v-if="currentUser.avatarUrl" :src="currentUser.avatarUrl" alt="" />
           <span v-else>{{ currentUser.username.slice(0, 1).toUpperCase() }}</span>
         </button>
