@@ -2,7 +2,14 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { testAiConnection } from "../services/ai.js";
 import { requireAuth } from "../services/auth.js";
-import { getProviderApiKey, getPublicAiSettings, reorderAiProviders, saveAiSettings } from "../services/settings.js";
+import {
+  getProviderApiKey,
+  getPublicAiSettings,
+  getStoredProvider,
+  isSameEndpoint,
+  reorderAiProviders,
+  saveAiSettings
+} from "../services/settings.js";
 import { fetchCurrentWeather, getPublicWeatherSettings, saveWeatherSettings } from "../services/weather.js";
 import { getPublicSearchSettings, saveSearchSettings } from "../services/webSearch.js";
 import * as shared from "./shared.js";
@@ -48,6 +55,8 @@ export async function settingsRoutes(app: FastifyInstance) {
         return reply.code(404).send({ message: "该供应商尚未配置 API Key" });
       }
 
+      // 明文密钥禁止被浏览器或中间缓存落盘。
+      reply.header("Cache-Control", "no-store");
       return { providerId, apiKey };
     }
   );
@@ -105,7 +114,12 @@ export async function settingsRoutes(app: FastifyInstance) {
         enabled: z.boolean().optional(),
         engine: z.enum(["tavily", "brave", "searxng"]).optional(),
         apiKey: z.string().optional(),
-        baseUrl: z.string().optional(),
+        // 允许留空（Tavily/Brave 不需要地址）；填写时必须是合法 URL。
+        baseUrl: z
+          .string()
+          .max(500)
+          .refine((value) => value === "" || URL.canParse(value))
+          .optional(),
         maxResults: z.number().optional()
       })
       .safeParse(request.body);
@@ -163,13 +177,20 @@ export async function settingsRoutes(app: FastifyInstance) {
       }
 
       const incomingKey = payload.data.provider.apiKey?.trim();
+      // 未填写密钥时只能沿用"同一端点"上已保存的密钥；
+      // 否则改一下 baseUrl 就能让服务端把已存密钥发往任意地址。
+      const storedProvider = getStoredProvider(payload.data.provider.id);
       const resolvedKey =
-        incomingKey && incomingKey.length > 0 ? incomingKey : (getProviderApiKey(payload.data.provider.id) ?? "");
+        incomingKey && incomingKey.length > 0
+          ? incomingKey
+          : isSameEndpoint(payload.data.provider, storedProvider)
+            ? (storedProvider?.apiKey ?? "")
+            : "";
 
       if (!resolvedKey) {
         return reply.code(400).send({
           success: false,
-          message: "请先填写或保存 API Key 再进行测试"
+          message: "请先填写 API Key 再进行测试（更换接口地址后需重新输入密钥）"
         });
       }
 

@@ -3,7 +3,7 @@ import { db, type BookmarkRecord, toBookmark } from "../db.js";
 import { classifyBookmark } from "./ai.js";
 import { ensureCategory, getCategoryNames, normalizeCategoryName } from "./categories.js";
 import { fallbackFaviconUrl, fetchPageMetadata } from "./metadata.js";
-import { getDomain, normalizeUrl } from "../utils/url.js";
+import { getDomain, isValidUrl, normalizeUrl } from "../utils/url.js";
 import { generateEmbedding, calculateKeywordScore, cosineSimilarity, calculateHybridScore } from "./vector.js";
 import { upsertBookmarkVectorRecord, getAllBookmarkVectorRecords } from "../db.js";
 
@@ -46,12 +46,33 @@ const updateBookmarkRecord = db.prepare(`
       show_on_home = @show_on_home,
       archived = @archived,
       url = @url,
+      normalized_url = @normalized_url,
       domain = @domain,
       favicon_url = @favicon_url,
       updated_at = @updated_at
   WHERE id = @id AND user_id = @user_id
 `);
 const deleteBookmarkRecord = db.prepare("DELETE FROM bookmarks WHERE id = ? AND user_id = ?");
+
+/** 链接不合法或与已有书签重复时抛出，由路由层转成 400。 */
+export class BookmarkUrlError extends Error {}
+
+/**
+ * 按链接查找书签，归档与未归档一起参与匹配。
+ * 查重必须覆盖全部书签，否则已收藏但被归档的链接会被误报为"未收藏"。
+ */
+export function findBookmarkByUrl(userId: string, rawUrl: string) {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  const byRawUrl = (selectAll.all(userId) as BookmarkRecord[])
+    .map(toBookmark)
+    .find((bookmark) => bookmark.url === trimmed);
+  if (byRawUrl) return byRawUrl;
+  if (!isValidUrl(trimmed)) return null;
+  const normalized = normalizeUrl(trimmed);
+  const record = selectByNormalizedUrl.get(normalized, userId) as BookmarkRecord | undefined;
+  return record ? toBookmark(record) : null;
+}
 
 export function listBookmarks(query: BookmarkQuery) {
   let bookmarks = (selectAll.all(query.userId) as BookmarkRecord[]).map(toBookmark);
@@ -175,14 +196,22 @@ export function updateBookmark(id: string, userId: string, patch: Record<string,
   }
 
   let nextUrl = current.url;
+  let nextNormalizedUrl = current.normalizedUrl;
   let nextDomain = current.domain;
   if (typeof patch.url === "string" && patch.url.trim() !== "") {
     nextUrl = patch.url.trim();
-    try {
-      nextDomain = new URL(nextUrl).hostname;
-    } catch {
-      // Ignore invalid URL formatting
+    // 改链接与新建走同一套校验：只接受 http/https，并同步规范化地址，
+    // 否则不安全协议会被持久化，查重键也会停留在旧地址上。
+    if (!isValidUrl(nextUrl)) {
+      throw new BookmarkUrlError("链接必须是合法的 http/https 地址");
     }
+    nextNormalizedUrl = normalizeUrl(nextUrl);
+    nextDomain = getDomain(nextUrl);
+  }
+
+  const nextFaviconUrl = String(patch.faviconUrl ?? current.faviconUrl).trim();
+  if (nextFaviconUrl && !/^data:image\//i.test(nextFaviconUrl) && !isValidUrl(nextFaviconUrl)) {
+    throw new BookmarkUrlError("图标地址必须是 http/https 或 data:image 地址");
   }
 
   const next = {
@@ -195,12 +224,21 @@ export function updateBookmark(id: string, userId: string, patch: Record<string,
     show_on_home: typeof patch.showOnHome === "boolean" ? Number(patch.showOnHome) : Number(current.showOnHome),
     archived: typeof patch.archived === "boolean" ? Number(patch.archived) : Number(current.archived),
     url: nextUrl,
+    normalized_url: nextNormalizedUrl,
     domain: nextDomain,
-    favicon_url: String(patch.faviconUrl ?? current.faviconUrl),
+    favicon_url: nextFaviconUrl,
     updated_at: new Date().toISOString()
   };
 
-  updateBookmarkRecord.run(next);
+  try {
+    updateBookmarkRecord.run(next);
+  } catch (error) {
+    // 用户 + 规范化地址为唯一索引，改成已有书签的链接时给出可读提示而不是 500。
+    if ((error as { code?: string })?.code === "SQLITE_CONSTRAINT_UNIQUE") {
+      throw new BookmarkUrlError("该链接已在书签中存在");
+    }
+    throw error;
+  }
   const updated = getBookmarkById(id, userId);
 
   if (updated) {

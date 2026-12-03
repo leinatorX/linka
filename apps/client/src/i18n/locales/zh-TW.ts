@@ -31,6 +31,8 @@ export default {
   },
   auth: {
     checkingStatus: "正在檢查登入狀態...",
+    logoutFailed: "伺服器登出失敗：本機已清空登入狀態，但工作階段可能仍然有效，請檢查網路後重試。",
+    sessionExpired: "登入已過期，請重新登入。",
     loginDesc: "登入後管理你的書籤和 AI 設定。",
     defaultAccountHint: "首次部署預設帳號：admin / linka123456，登入後請在設定中修改。",
     username: "使用者名稱",
@@ -48,13 +50,13 @@ export default {
       currentPassword: "目前密碼",
       currentPlaceholder: "請輸入初始密碼",
       newPassword: "新密碼",
-      newPlaceholder: "至少 6 碼",
+      newPlaceholder: "至少 8 碼",
       confirmPassword: "確認新密碼",
       confirmPlaceholder: "再次輸入新密碼",
       currentRequired: "請輸入目前密碼。",
       newRequired: "請輸入新密碼。",
       mismatch: "兩次輸入的新密碼不一致。",
-      tooShort: "新密碼至少需要 6 碼。",
+      tooShort: "新密碼至少需要 8 碼。",
       submit: "設定新密碼",
       logout: "登出"
     }
@@ -93,6 +95,8 @@ export default {
       searchEngine: "搜尋引擎",
       searchApiKey: "API 金鑰",
       searchApiKeyPlaceholder: "請輸入搜尋引擎 API 金鑰",
+      apiKeySetPlaceholder: "已儲存金鑰，留空則保持不變",
+      apiKeyClear: "清除已儲存的金鑰",
       searchBaseUrl: "SearXNG 網址",
       searchBaseUrlPlaceholder: "例如：https://searxng.example.com",
       searchMaxResults: "最大結果數"
@@ -265,7 +269,11 @@ export default {
       searchWeb: "/搜尋",
       searchWebDesc: "聯網搜尋即時資訊",
       fetchWeb: "/抓取",
-      fetchWebDesc: "抓取並讀取指定網址內容"
+      fetchWebDesc: "抓取並讀取指定網址內容",
+      noCommandsFound: "沒有找到符合的命令"
+    },
+    mentions: {
+      noBookmarksFound: "沒有找到符合的書籤或分類"
     }
   },
   library: {
@@ -402,8 +410,12 @@ export default {
     unlockDesc: "請輸入主密碼解鎖以查看與使用您的憑據",
     masterPassword: "主密碼",
     confirmMasterPassword: "確認主密碼",
-    masterPasswordMinLength: "主密碼長度不能少於 6 位",
+    masterPasswordMinLength: "主密碼長度不能少於 8 位",
     passwordMismatch: "兩次輸入的主密碼不一致",
+    reauthHint: "保險箱需要重新綁定：請同時輸入登入密碼後再解鎖",
+    reauthLoginPassword: "登入密碼",
+    reauthLoginPasswordPlaceholder: "輸入登入密碼以完成保險箱綁定",
+    forgotPassword: "忘記密碼？註銷並清空保險箱",
     unlock: "解鎖",
     lock: "鎖定保險箱",
     setupBtn: "完成初始化並解鎖",

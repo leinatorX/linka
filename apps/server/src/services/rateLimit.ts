@@ -10,6 +10,8 @@ export interface RateLimitOptions {
   windowMs: number;
   /** 窗口内允许的最大请求次数。 */
   max: number;
+  /** 同时跟踪的键数量上限，防止攻击者用海量随机键把内存撑满。 */
+  maxKeys?: number;
 }
 
 export interface RateLimitResult {
@@ -47,7 +49,12 @@ export class RateLimiter {
   check(key: string): RateLimitResult {
     const now = Date.now();
     const threshold = now - this.options.windowMs;
-    const hits = (this.records.get(key) ?? []).filter((time) => time > threshold);
+    const existing = this.records.get(key);
+    if (!existing && this.records.size >= (this.options.maxKeys ?? 10_000)) {
+      // 键数已达上限：不再为新键分配内存，按窗口长度拒绝，等待清理周期释放旧键。
+      return { allowed: false, remaining: 0, retryAfterSeconds: Math.max(1, Math.ceil(this.options.windowMs / 1000)) };
+    }
+    const hits = (existing ?? []).filter((time) => time > threshold);
 
     if (hits.length >= this.options.max) {
       this.records.set(key, hits);

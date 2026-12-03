@@ -31,6 +31,8 @@ export default {
   },
   auth: {
     checkingStatus: "正在检查登录状态...",
+    logoutFailed: "服务端退出失败：本机已清空登录状态，但会话可能仍然有效，请检查网络后重试。",
+    sessionExpired: "登录已过期，请重新登录。",
     loginDesc: "登录后管理你的书签和 AI 配置。",
     defaultAccountHint: "首次部署默认账号：admin / linka123456，登录后请在设置中修改。",
     username: "用户名",
@@ -48,13 +50,13 @@ export default {
       currentPassword: "当前密码",
       currentPlaceholder: "请输入初始密码",
       newPassword: "新密码",
-      newPlaceholder: "至少 6 位",
+      newPlaceholder: "至少 8 位",
       confirmPassword: "确认新密码",
       confirmPlaceholder: "再次输入新密码",
       currentRequired: "请输入当前密码。",
       newRequired: "请输入新密码。",
       mismatch: "两次输入的新密码不一致。",
-      tooShort: "新密码至少需要 6 位。",
+      tooShort: "新密码至少需要 8 位。",
       submit: "设置新密码",
       logout: "退出登录"
     }
@@ -93,6 +95,8 @@ export default {
       searchEngine: "搜索引擎",
       searchApiKey: "API 密钥",
       searchApiKeyPlaceholder: "请输入搜索引擎 API 密钥",
+      apiKeySetPlaceholder: "已保存密钥，留空则保持不变",
+      apiKeyClear: "清除已保存的密钥",
       searchBaseUrl: "SearXNG 地址",
       searchBaseUrlPlaceholder: "例如：https://searxng.example.com",
       searchMaxResults: "最大结果数"
@@ -265,7 +269,11 @@ export default {
       searchWeb: "/搜索",
       searchWebDesc: "联网搜索实时信息",
       fetchWeb: "/抓取",
-      fetchWebDesc: "抓取并读取指定网址内容"
+      fetchWebDesc: "抓取并读取指定网址内容",
+      noCommandsFound: "没有找到匹配的命令"
+    },
+    mentions: {
+      noBookmarksFound: "没有找到匹配的书签或分类"
     }
   },
   library: {
@@ -402,8 +410,12 @@ export default {
     unlockDesc: "请输入主密码解锁以查看与使用您的凭据",
     masterPassword: "主密码",
     confirmMasterPassword: "确认主密码",
-    masterPasswordMinLength: "主密码长度不能少于 6 位",
+    masterPasswordMinLength: "主密码长度不能少于 8 位",
     passwordMismatch: "两次输入的主密码不一致",
+    reauthHint: "保险箱需要重新绑定：请同时输入登录密码后再解锁",
+    reauthLoginPassword: "登录密码",
+    reauthLoginPasswordPlaceholder: "输入登录密码以完成保险箱绑定",
+    forgotPassword: "忘记密码？注销并清空保险箱",
     unlock: "解锁",
     lock: "锁定保险箱",
     setupBtn: "完成初始化并解锁",

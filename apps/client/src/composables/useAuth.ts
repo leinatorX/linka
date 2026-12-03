@@ -26,6 +26,9 @@ export function useAuth() {
   const avatarMessage = ref("");
   const isAvatarSaving = ref(false);
   const isAccountSaving = ref(false);
+  // 登录会话版本：退出或重新登录时递增，迟到的响应据此失效，不能再写回当前状态。
+  let sessionVersion = 0;
+  let currentUserRequest: AbortController | null = null;
 
   function syncAccountForm(user: AuthUser | null) {
     accountUsername.value = user?.username ?? "";
@@ -36,16 +39,22 @@ export function useAuth() {
   }
 
   async function loadCurrentUser() {
+    const version = sessionVersion;
+    currentUserRequest?.abort();
+    const controller = new AbortController();
+    currentUserRequest = controller;
     authLoading.value = true;
     try {
-      const result = await getAuthStatus();
+      const result = await getAuthStatus(controller.signal);
+      if (version !== sessionVersion) return;
       authUser.value = result.user;
       syncAccountForm(result.user);
     } catch {
+      if (version !== sessionVersion || controller.signal.aborted) return;
       authUser.value = null;
       syncAccountForm(null);
     } finally {
-      authLoading.value = false;
+      if (version === sessionVersion) authLoading.value = false;
     }
   }
 
@@ -58,6 +67,7 @@ export function useAuth() {
 
     isLoginSaving.value = true;
     loginMessage.value = "";
+    const version = sessionVersion;
     try {
       const submittedPassword = loginPassword.value;
       const result = await loginUser({
@@ -65,6 +75,8 @@ export function useAuth() {
         password: submittedPassword,
         rememberSession: autoLogin.value
       });
+      // 登录期间若已退出，忽略这次登录结果。
+      if (version !== sessionVersion) return null;
       authUser.value = result.user;
       pendingCurrentPassword.value = result.user.mustChangePassword ? submittedPassword : "";
       loginPassword.value = "";
@@ -85,16 +97,32 @@ export function useAuth() {
     }
   }
 
+  /**
+   * 退出登录。
+   * 先清理本地登录态并作废在途请求，再通知服务端：慢网下退出不能卡住，
+   * 迟到的头像、资料等响应也不能再把旧账号写回来。
+   * @returns 服务端会话是否已注销。失败时本地状态仍会清空，但 Cookie 可能仍然有效，需要提示用户。
+   */
   async function signOut() {
-    await logoutUser().catch(() => undefined);
+    sessionVersion++;
+    currentUserRequest?.abort();
     authUser.value = null;
     pendingCurrentPassword.value = "";
+    loginPassword.value = "";
+    accountMessage.value = "";
     syncAccountForm(null);
+    try {
+      await logoutUser();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function saveAccount() {
     const username = accountUsername.value.trim();
-    const newPassword = accountNewPassword.value.trim();
+    // 密码不裁剪：首尾空格属于密码本身，与服务端规则一致。
+    const newPassword = accountNewPassword.value;
     if (!username) {
       accountMessage.value = "请输入用户名。";
       return false;
@@ -103,19 +131,21 @@ export function useAuth() {
       accountMessage.value = "请输入当前密码。";
       return false;
     }
-    if (newPassword && newPassword !== accountConfirmPassword.value.trim()) {
+    if (newPassword && newPassword !== accountConfirmPassword.value) {
       accountMessage.value = "两次输入的新密码不一致。";
       return false;
     }
 
     isAccountSaving.value = true;
     accountMessage.value = "";
+    const version = sessionVersion;
     try {
       const result = await updateAuthProfile({
         username,
         currentPassword: accountCurrentPassword.value,
         newPassword: newPassword || undefined
       });
+      if (version !== sessionVersion) return false;
       authUser.value = result.user;
       syncAccountForm(result.user);
       accountMessage.value = "账号信息已更新。";
@@ -131,8 +161,10 @@ export function useAuth() {
   async function saveAvatar(avatarUrl: string) {
     isAvatarSaving.value = true;
     avatarMessage.value = "";
+    const version = sessionVersion;
     try {
       const result = await updateAuthAvatar(avatarUrl);
+      if (version !== sessionVersion) return false;
       authUser.value = result.user;
       accountAvatarUrl.value = result.user.avatarUrl;
       avatarMessage.value = avatarUrl ? "头像已更新。" : "头像已清除。";
@@ -152,12 +184,14 @@ export function useAuth() {
   async function changePassword(payload: { currentPassword: string; newPassword: string }) {
     isAccountSaving.value = true;
     accountMessage.value = "";
+    const version = sessionVersion;
     try {
       const result = await updateAuthProfile({
         username: authUser.value?.username ?? "",
         currentPassword: payload.currentPassword,
         newPassword: payload.newPassword
       });
+      if (version !== sessionVersion) return false;
       authUser.value = result.user;
       pendingCurrentPassword.value = "";
       syncAccountForm(result.user);

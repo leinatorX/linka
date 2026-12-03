@@ -174,6 +174,7 @@ export async function assistantRoutes(app: FastifyInstance) {
     "/api/assistant/chat",
     {
       preHandler: shared.aiRateLimitGuard,
+      bodyLimit: 48 * 1024 * 1024,
       schema: {
         description: "发送消息给大模型助手（同步阻塞方式）",
         tags: ["AI 助手"],
@@ -289,6 +290,8 @@ export async function assistantRoutes(app: FastifyInstance) {
     "/api/assistant/chat/stream",
     {
       preHandler: shared.aiRateLimitGuard,
+      // 附件以 base64 放在 JSON 里：最多 4 个、单个约 11MB，这里单独放宽请求体上限。
+      bodyLimit: 48 * 1024 * 1024,
       schema: {
         description: "与大模型助手交互（SSE 流式数据传输，支持多轮对话与推理思考流输出）",
         tags: ["AI 助手"],
@@ -302,11 +305,12 @@ export async function assistantRoutes(app: FastifyInstance) {
       }
 
       reply.hijack();
-      reply.raw.writeHead(200, {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-        Connection: "keep-alive",
-        "X-Accel-Buffering": "no"
+      shared.writeSseHead(reply);
+
+      // 客户端断开后中止上游请求：否则模型会继续生成，白白消耗额度与连接。
+      const upstreamAbort = new AbortController();
+      reply.raw.on("close", () => {
+        if (!reply.raw.writableEnded) upstreamAbort.abort();
       });
 
       const { model, effort, conversationId, activeCategory, attachments } = payload.data;
@@ -315,47 +319,65 @@ export async function assistantRoutes(app: FastifyInstance) {
       let webContext: string | undefined = undefined;
       const mentionBookmarks: NonNullable<Awaited<ReturnType<typeof getBookmarkById>>>[] = [];
 
-      const mentionRegex = /@\[(.*?)\]\((.*?)\)/g;
-      effectiveMessage = effectiveMessage.replace(mentionRegex, (match, title) => `[${title}] `).trim();
-
-      for (const match of rawMessage.matchAll(mentionRegex)) {
-        const bm = await getBookmarkById(match[2], shared.ownerIdFrom(request));
-        if (bm) mentionBookmarks.push(bm);
-      }
-
-      if (mentionBookmarks.length > 0) {
-        webContext =
-          mentionBookmarks
-            .map((bm) => `用户指定了上下文书签：[${bm.title}](${bm.url})\n摘要：${bm.summary}`)
-            .join("\n\n") + "\n";
-      }
-
-      const catRegex = /\$\[(.*?)\]\((.*?)\)/g;
-      effectiveMessage = effectiveMessage.replace(catRegex, (match, name) => `[${name}分类] `).trim();
-
       const ownerId = shared.ownerIdFrom(request);
-      let conversation = ensureAssistantConversation(ownerId, conversationId, rawMessage);
-      const history = buildConversationContext(ownerId, conversation.id);
-      const shouldGenerateTitle = history.length === 0;
-      shared.writeSse(reply.raw, "meta", { conversation });
-      addAssistantMessage(
-        ownerId,
-        conversation.id,
-        "user",
-        rawMessage,
-        attachments as AssistantAttachment[] | undefined
-      );
-      shared.writeSse(reply.raw, "status", { text: "正在分析您的意图..." });
+      let conversation: ReturnType<typeof ensureAssistantConversation>;
+      let history: ReturnType<typeof buildConversationContext>;
+      let shouldGenerateTitle = false;
+
+      // hijack 之后 Fastify 不再接管响应：会话初始化阶段的任何异常都必须在这里收尾，
+      // 否则连接会一直悬挂，客户端表现为"生成中"卡死。
+      try {
+        const mentionRegex = /@\[(.*?)\]\((.*?)\)/g;
+        effectiveMessage = effectiveMessage.replace(mentionRegex, (match, title) => `[${title}] `).trim();
+
+        for (const match of rawMessage.matchAll(mentionRegex)) {
+          const bm = await getBookmarkById(match[2], ownerId);
+          if (bm) mentionBookmarks.push(bm);
+        }
+
+        if (mentionBookmarks.length > 0) {
+          webContext =
+            mentionBookmarks
+              .map((bm) => `用户指定了上下文书签：[${bm.title}](${bm.url})\n摘要：${bm.summary}`)
+              .join("\n\n") + "\n";
+        }
+
+        const catRegex = /\$\[(.*?)\]\((.*?)\)/g;
+        effectiveMessage = effectiveMessage.replace(catRegex, (match, name) => `[${name}分类] `).trim();
+
+        conversation = ensureAssistantConversation(ownerId, conversationId, rawMessage);
+        history = buildConversationContext(ownerId, conversation.id);
+        shouldGenerateTitle = history.length === 0;
+        shared.writeSse(reply.raw, "meta", { conversation });
+        addAssistantMessage(
+          ownerId,
+          conversation.id,
+          "user",
+          rawMessage,
+          attachments as AssistantAttachment[] | undefined
+        );
+        shared.writeSse(reply.raw, "status", { text: "正在分析您的意图..." });
+      } catch (error) {
+        request.log.error({ error }, "assistant stream setup failed");
+        shared.writeSse(reply.raw, "error", { message: "会话初始化失败，请稍后重试" });
+        reply.raw.end();
+        return;
+      }
 
       async function refreshConversationTitle(assistantReply: string) {
         if (!shouldGenerateTitle) {
           return;
         }
 
-        const title = await generateAssistantConversationTitle({ userMessage: rawMessage, assistantReply, model });
-        if (title) {
-          conversation =
-            updateAssistantConversationAutoTitle(ownerId, conversation.id, rawMessage, title) ?? conversation;
+        // 标题生成是后台任务，调用方不等待结果；这里必须自行兜底，避免未处理的 Promise 拒绝。
+        try {
+          const title = await generateAssistantConversationTitle({ userMessage: rawMessage, assistantReply, model });
+          if (title) {
+            conversation =
+              updateAssistantConversationAutoTitle(ownerId, conversation.id, rawMessage, title) ?? conversation;
+          }
+        } catch (error) {
+          request.log.warn({ error }, "assistant conversation title generation failed");
         }
       }
 
@@ -374,7 +396,8 @@ export async function assistantRoutes(app: FastifyInstance) {
       let categoriesChanged = false;
       // 将快速工具推断与执行一并纳入 try/catch/finally，避免前置异常导致 SSE 连接悬空卡死
       try {
-        const toolContext = { userId: ownerId, activeCategory, history };
+        // 带上会话 ID：待确认的破坏性操作按"用户 + 会话"绑定。
+        const toolContext = { userId: ownerId, activeCategory, history, conversationId: conversation.id };
         const fastToolPlan = inferAssistantToolPlan(effectiveMessage, toolContext);
 
         if (fastToolPlan) {
@@ -445,7 +468,9 @@ export async function assistantRoutes(app: FastifyInstance) {
           webContext,
           tools: nativeTools,
           activeCategory: toolContext.activeCategory,
-          userId: ownerId
+          userId: ownerId,
+          conversationId: conversation.id,
+          signal: upstreamAbort.signal
         })) {
           if (chunk.type === "reasoning") {
             shared.writeSse(reply.raw, "reasoning", { text: chunk.text });
@@ -511,6 +536,10 @@ export async function assistantRoutes(app: FastifyInstance) {
           conversation
         });
       } catch (error) {
+        // 客户端已断开：不要把中断写成一条助手消息落库，直接结束。
+        if (upstreamAbort.signal.aborted) {
+          return;
+        }
         request.log.error({ error }, "assistant stream failed");
         const text = webContext
           ? shared.assistantWebContextFallbackMessage(webContext)
@@ -525,6 +554,8 @@ export async function assistantRoutes(app: FastifyInstance) {
           conversation
         });
       } finally {
+        // 无论正常结束还是异常，都中止仍在进行中的上游请求。
+        upstreamAbort.abort();
         if (!reply.raw.writableEnded) {
           reply.raw.end();
         }
@@ -570,17 +601,18 @@ export async function assistantRoutes(app: FastifyInstance) {
       }
 
       reply.hijack();
-      reply.raw.writeHead(200, {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-        Connection: "keep-alive",
-        "X-Accel-Buffering": "no"
+      shared.writeSseHead(reply);
+
+      const upstreamAbort = new AbortController();
+      reply.raw.on("close", () => {
+        if (!reply.raw.writableEnded) upstreamAbort.abort();
       });
 
       try {
         const stream = streamGenericChat({
           messages: payload.data.messages as any,
-          model: payload.data.model
+          model: payload.data.model,
+          signal: upstreamAbort.signal
         });
 
         let text = "";
@@ -601,10 +633,14 @@ export async function assistantRoutes(app: FastifyInstance) {
         });
         shared.writeSse(reply.raw, "done", {});
       } catch (error: any) {
+        if (upstreamAbort.signal.aborted) {
+          return;
+        }
         request.log.error({ error }, "generic stream failed");
         shared.writeSse(reply.raw, "error", { message: error.message || "Request failed" });
         shared.writeSse(reply.raw, "done", {});
       } finally {
+        upstreamAbort.abort();
         if (!reply.raw.writableEnded) {
           reply.raw.end();
         }

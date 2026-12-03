@@ -78,6 +78,10 @@ export function useAssistant(options: UseAssistantOptions) {
   const assistantAttachments = ref<AssistantAttachment[]>([]);
   const isAssistantLoading = ref(false);
   let currentAbortController: AbortController | null = null;
+  // 会话版本：切换会话、新建会话或退出登录时递增，旧的流式回调据此失效。
+  let conversationVersion = 0;
+  // 附件读取是异步的，串行处理才能让每次配额计算都基于上一批的最终结果。
+  let attachQueue: Promise<void> = Promise.resolve();
 
   const activeConversation = computed(() =>
     assistantConversations.value.find((conversation) => conversation.id === activeConversationId.value)
@@ -125,20 +129,33 @@ export function useAssistant(options: UseAssistantOptions) {
   }
 
   async function openAssistantConversation(conversationId: string) {
+    const version = ++conversationVersion;
+    // 切换会话时中止仍在生成的回复，避免旧会话的流继续写入新会话的消息列表。
+    stopAssistant();
     const result = await getAssistantConversation(conversationId);
+    if (version !== conversationVersion) return;
     activeConversationId.value = result.conversation.id;
     assistantHistoryOpen.value = false;
     assistantHistoryManage.value = false;
     // 空会话同样交给欢迎页展示，不写入占位气泡。
-    assistantMessages.value = result.messages.toReversed().map((message) => ({
-      role: message.role,
-      text: message.content,
-      attachments: message.attachments
-    }));
+    // 不用 toReversed()：缺少该方法的浏览器会让历史加载整体失败。
+    assistantMessages.value = result.messages
+      .slice()
+      .reverse()
+      .map((message) => ({
+        role: message.role,
+        text: message.content,
+        attachments: message.attachments
+      }));
   }
 
   async function startNewAssistantConversation() {
+    const version = ++conversationVersion;
+    stopAssistant();
+    // 新会话不继承上一个会话的草稿附件，避免把附件误发到另一个会话。
+    assistantAttachments.value = [];
     const result = await createAssistantConversation();
+    if (version !== conversationVersion) return;
     activeConversationId.value = result.conversation.id;
     assistantConversations.value = [result.conversation, ...assistantConversations.value];
     assistantHistoryOpen.value = false;
@@ -146,6 +163,23 @@ export function useAssistant(options: UseAssistantOptions) {
     // 新建会话的欢迎页交给 AssistantPanel 渲染，这里保持消息列表为空。
     assistantMessages.value = [];
     assistantOpen.value = true;
+  }
+
+  /** 退出登录或登录失效时调用：中止生成并清空所有会话相关的本地状态。 */
+  function resetAssistantSession() {
+    conversationVersion++;
+    stopAssistant();
+    isAssistantLoading.value = false;
+    assistantConversations.value = [];
+    activeConversationId.value = null;
+    assistantMessages.value = [];
+    assistantAttachments.value = [];
+    assistantInput.value = "";
+    assistantHistoryOpen.value = false;
+    assistantHistoryManage.value = false;
+    selectedConversationIds.value = new Set();
+    historySearchInput.value = "";
+    assistantOpen.value = false;
   }
 
   function toggleAssistantHistory() {
@@ -233,44 +267,50 @@ export function useAssistant(options: UseAssistantOptions) {
       return;
     }
 
-    const currentSize = assistantAttachments.value.reduce((sum, item) => sum + item.size, 0);
-    let acceptedSize = currentSize;
-    const remainingSlots = maxAttachmentCount - assistantAttachments.value.length;
-    const acceptedFiles = nextFiles.slice(0, Math.max(0, remainingSlots)).filter((file) => {
-      if (file.size > maxAttachmentSize || acceptedSize + file.size > maxAttachmentTotalSize) {
-        return false;
+    // 串行执行：并发选取多批文件时，每批都会基于上一批的最终结果计算剩余配额。
+    attachQueue = attachQueue.then(async () => {
+      const currentSize = assistantAttachments.value.reduce((sum, item) => sum + item.size, 0);
+      let acceptedSize = currentSize;
+      const remainingSlots = maxAttachmentCount - assistantAttachments.value.length;
+      const acceptedFiles = nextFiles.slice(0, Math.max(0, remainingSlots)).filter((file) => {
+        if (file.size > maxAttachmentSize || acceptedSize + file.size > maxAttachmentTotalSize) {
+          return false;
+        }
+        acceptedSize += file.size;
+        return true;
+      });
+
+      if (!acceptedFiles.length) {
+        addAssistantNotice(
+          `附件数量或体积超过限制：最多 ${maxAttachmentCount} 个文件，单个不超过 ${maxAttachmentSize / 1024 / 1024}MB，总计不超过 ${maxAttachmentTotalSize / 1024 / 1024}MB。`
+        );
+        return;
       }
-      acceptedSize += file.size;
-      return true;
+
+      let attachments: AssistantAttachment[];
+      try {
+        attachments = await Promise.all(
+          acceptedFiles.map(async (file) => ({
+            id: createClientId(),
+            name: file.name || "未命名附件",
+            mimeType: file.type || "application/octet-stream",
+            size: file.size,
+            dataUrl: await readFileAsDataUrl(file),
+            kind: getAttachmentKind(file.type || "")
+          }))
+        );
+      } catch {
+        addAssistantNotice("附件读取失败，请重新选择文件。");
+        return;
+      }
+
+      assistantAttachments.value = [...assistantAttachments.value, ...attachments];
+
+      if (acceptedFiles.length < nextFiles.length) {
+        addAssistantNotice("部分附件因为数量或体积限制没有添加。");
+      }
     });
-
-    if (!acceptedFiles.length) {
-      addAssistantNotice("附件数量或体积超过限制：最多 6 个文件，单个不超过 20MB，总计不超过 60MB。");
-      return;
-    }
-
-    let attachments: AssistantAttachment[];
-    try {
-      attachments = await Promise.all(
-        acceptedFiles.map(async (file) => ({
-          id: createClientId(),
-          name: file.name || "未命名附件",
-          mimeType: file.type || "application/octet-stream",
-          size: file.size,
-          dataUrl: await readFileAsDataUrl(file),
-          kind: getAttachmentKind(file.type || "")
-        }))
-      );
-    } catch {
-      addAssistantNotice("附件读取失败，请重新选择文件。");
-      return;
-    }
-
-    assistantAttachments.value = [...assistantAttachments.value, ...attachments];
-
-    if (acceptedFiles.length < nextFiles.length) {
-      addAssistantNotice("部分附件因为数量或体积限制没有添加。");
-    }
+    await attachQueue;
   }
 
   function removeAssistantAttachment(attachmentId: string) {
@@ -289,15 +329,22 @@ export function useAssistant(options: UseAssistantOptions) {
 
     const attachments = [...assistantAttachments.value];
     assistantMessages.value.unshift({ role: "user", text: message || "请分析这些附件。", attachments });
-    assistantMessages.value.unshift({ role: "assistant", text: "", reasoningCollapsed: false, streaming: true });
+    // 始终通过这个稳定引用更新流式消息，不依赖"列表首条"的位置假设。
+    const streamingMessage: AssistantUiMessage = {
+      role: "assistant",
+      text: "",
+      reasoningCollapsed: false,
+      streaming: true
+    };
+    assistantMessages.value.unshift(streamingMessage);
     assistantInput.value = "";
     assistantAttachments.value = [];
     assistantOpen.value = true;
     isAssistantLoading.value = true;
+    const version = conversationVersion;
 
     try {
       currentAbortController = new AbortController();
-      const assistantMessage = assistantMessages.value[0];
       await streamAssistantMessage(
         {
           conversationId: activeConversationId.value ?? undefined,
@@ -309,30 +356,33 @@ export function useAssistant(options: UseAssistantOptions) {
         },
         {
           onMeta(data) {
-            activeConversationId.value = data.conversation.id;
+            // 只有用户没有切换会话时才更新活动会话，避免把别的会话顶成当前会话。
+            if (version === conversationVersion) {
+              activeConversationId.value = data.conversation.id;
+            }
             assistantConversations.value = [
               data.conversation,
               ...assistantConversations.value.filter((conversation) => conversation.id !== data.conversation.id)
             ];
           },
           onStatus(data) {
-            assistantMessage.statusText = data.text;
+            streamingMessage.statusText = data.text;
           },
           onReasoning(data) {
-            assistantMessage.reasoningCollapsed = false;
-            assistantMessage.reasoning = `${assistantMessage.reasoning ?? ""}${data.text}`;
+            streamingMessage.reasoningCollapsed = false;
+            streamingMessage.reasoning = `${streamingMessage.reasoning ?? ""}${data.text}`;
           },
           onDelta(data) {
-            assistantMessage.statusText = undefined;
-            assistantMessage.text += data.text;
+            streamingMessage.statusText = undefined;
+            streamingMessage.text += data.text;
           },
           onDone(response) {
-            assistantMessage.streaming = false;
-            assistantMessage.statusText = undefined;
-            assistantMessage.reasoningCollapsed = Boolean(assistantMessage.reasoning);
-            assistantMessage.text = response.message || assistantMessage.text;
-            assistantMessage.results = response.results ?? (response.bookmark ? [response.bookmark] : undefined);
-            assistantMessage.confirmationRequest = response.action;
+            streamingMessage.streaming = false;
+            streamingMessage.statusText = undefined;
+            streamingMessage.reasoningCollapsed = Boolean(streamingMessage.reasoning);
+            streamingMessage.text = response.message || streamingMessage.text;
+            streamingMessage.results = response.results ?? (response.bookmark ? [response.bookmark] : undefined);
+            streamingMessage.confirmationRequest = response.action;
             if (response.conversation) {
               assistantConversations.value = [
                 response.conversation,
@@ -347,30 +397,34 @@ export function useAssistant(options: UseAssistantOptions) {
             }
           },
           onError(messageText) {
-            assistantMessage.streaming = false;
-            assistantMessage.statusText = undefined;
-            assistantMessage.reasoningCollapsed = Boolean(assistantMessage.reasoning);
-            assistantMessage.text = messageText;
+            streamingMessage.streaming = false;
+            streamingMessage.statusText = undefined;
+            streamingMessage.reasoningCollapsed = Boolean(streamingMessage.reasoning);
+            streamingMessage.text = messageText;
           }
         },
         { signal: currentAbortController.signal }
       );
-      isAssistantLoading.value = false;
-      void loadAssistantConversations();
+      if (version === conversationVersion) {
+        isAssistantLoading.value = false;
+        void loadAssistantConversations();
+      }
     } catch (error: any) {
       if (error.name === "AbortError") {
-        assistantMessages.value[0].text += " [已终止]";
+        streamingMessage.text += " [已终止]";
       } else {
-        assistantMessages.value[0] = {
+        Object.assign(streamingMessage, {
           role: "assistant",
           text: error instanceof Error ? error.message : "助手暂时不可用"
-        };
+        });
       }
     } finally {
       currentAbortController = null;
-      assistantMessages.value[0].streaming = false;
-      assistantMessages.value[0].reasoningCollapsed = Boolean(assistantMessages.value[0].reasoning);
-      isAssistantLoading.value = false;
+      streamingMessage.streaming = false;
+      streamingMessage.reasoningCollapsed = Boolean(streamingMessage.reasoning);
+      if (version === conversationVersion) {
+        isAssistantLoading.value = false;
+      }
     }
   }
 
@@ -385,6 +439,8 @@ export function useAssistant(options: UseAssistantOptions) {
       currentAbortController.abort();
       currentAbortController = null;
     }
+    // 会话版本已变时旧流的 finally 不会再负责复位，这里直接清掉加载态。
+    isAssistantLoading.value = false;
   }
 
   return {
@@ -413,6 +469,7 @@ export function useAssistant(options: UseAssistantOptions) {
     loadAssistantConversations,
     openAssistantConversation,
     startNewAssistantConversation,
+    resetAssistantSession,
     toggleAssistantHistory,
     toggleConversationSelected,
     removeSelectedConversations,

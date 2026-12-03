@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Fastify from "fastify";
 
 // 路由回归使用内存数据库，禁止接触开发实例中的书签和凭据。
@@ -41,8 +41,26 @@ import { streamAssistantReply } from "../services/ai.js";
 import { executeAssistantToolPlan } from "../services/assistantTools.js";
 
 const app = Fastify();
-initializeAuth();
-await registerRoutes(app);
+let sessionCookie = "";
+
+beforeAll(async () => {
+  initializeAuth();
+  await registerRoutes(app);
+  // API Token 已无权访问助手接口，这里改用真实登录会话，并先完成强制改密。
+  const login = await app.inject({
+    method: "POST",
+    url: "/api/auth/login",
+    payload: { username: "admin", password: "linka123456", rememberSession: true }
+  });
+  sessionCookie = String(login.headers["set-cookie"] ?? "");
+  await app.inject({
+    method: "PUT",
+    url: "/api/auth/profile",
+    headers: { cookie: sessionCookie },
+    payload: { username: "admin", currentPassword: "linka123456", newPassword: "a-stronger-pass" }
+  });
+});
+
 afterAll(async () => {
   await app.close();
   db.close();
@@ -55,7 +73,7 @@ async function runStream() {
   const response = await app.inject({
     method: "POST",
     url: "/api/assistant/chat/stream",
-    headers: { authorization: "Bearer route-test" },
+    headers: { cookie: sessionCookie },
     payload: { message: "请处理请求", activeCategory: "开发" }
   });
   expect(response.statusCode).toBe(200);

@@ -21,6 +21,8 @@ const { t, locale } = useI18n();
 const showWeatherApiKey = ref(false);
 const weatherEnabled = ref(false);
 const weatherApiKey = ref("");
+// 服务端不再回传明文密钥，只用这个标记表示"已配置"。
+const weatherApiKeySet = ref(false);
 const weatherLocation = ref("");
 const weatherShowDate = ref(false);
 const weatherDateFormat = ref("full");
@@ -30,7 +32,8 @@ onMounted(async () => {
   try {
     const { settings } = await getWeatherSettings();
     weatherEnabled.value = settings.enabled;
-    weatherApiKey.value = settings.apiKey || "";
+    weatherApiKeySet.value = Boolean(settings.apiKeySet);
+    weatherApiKey.value = "";
     weatherLocation.value = settings.location;
     weatherShowDate.value = settings.showDate;
     weatherDateFormat.value = settings.dateFormat || "full";
@@ -61,14 +64,14 @@ async function handleSaveWeather() {
       showDate: weatherShowDate.value,
       dateFormat: weatherDateFormat.value
     };
+    // 留空表示保持已保存的密钥；只有输入了新值才随请求提交（提交空字符串会被服务端视为清除）。
     if (weatherApiKey.value) {
       payload.apiKey = weatherApiKey.value;
-    } else {
-      payload.apiKey = ""; // Allow clearing the API key
     }
     const { settings } = await saveWeatherSettings(payload);
     weatherEnabled.value = settings.enabled;
-    weatherApiKey.value = settings.apiKey || "";
+    weatherApiKeySet.value = Boolean(settings.apiKeySet);
+    weatherApiKey.value = "";
     weatherLocation.value = settings.location;
     weatherShowDate.value = settings.showDate;
     weatherDateFormat.value = settings.dateFormat || "full";
@@ -76,6 +79,16 @@ async function handleSaveWeather() {
     console.error("Failed to save weather settings:", error);
   } finally {
     isSaving.value = false;
+  }
+}
+
+async function clearWeatherApiKey() {
+  try {
+    const { settings } = await saveWeatherSettings({ apiKey: "" });
+    weatherApiKeySet.value = Boolean(settings.apiKeySet);
+    weatherApiKey.value = "";
+  } catch (error) {
+    console.error("清除天气密钥失败:", error);
   }
 }
 </script>
@@ -211,13 +224,20 @@ async function handleSaveWeather() {
               <input
                 v-model="weatherApiKey"
                 :type="showWeatherApiKey ? 'text' : 'password'"
-                :placeholder="t('settings.general.weatherApiKeyPlaceholder')"
+                :placeholder="
+                  weatherApiKeySet
+                    ? t('settings.general.apiKeySetPlaceholder')
+                    : t('settings.general.weatherApiKeyPlaceholder')
+                "
               />
               <button type="button" @click="showWeatherApiKey = !showWeatherApiKey">
                 <EyeOff v-if="showWeatherApiKey" :size="16" />
                 <Eye v-else :size="16" />
               </button>
             </div>
+            <button v-if="weatherApiKeySet" type="button" class="btn-text-danger" @click="clearWeatherApiKey">
+              {{ t("settings.general.apiKeyClear") }}
+            </button>
           </div>
         </div>
 

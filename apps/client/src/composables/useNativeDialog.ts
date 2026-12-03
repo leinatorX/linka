@@ -24,6 +24,8 @@ export function useNativeDialog(
   const supportsClosedBy = typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
 
   let pressedOutside = false;
+  // 实际绑定监听的 <dialog> 元素，卸载时用它移除监听。
+  let boundDialog: HTMLDialogElement | null = null;
 
   function isPointerOutside(event: PointerEvent, dialog: HTMLDialogElement): boolean {
     const rect = dialog.getBoundingClientRect();
@@ -74,6 +76,8 @@ export function useNativeDialog(
   onMounted(() => {
     const dialog = dialogRef.value;
     if (!dialog) return;
+    // 记录实际绑定的元素：卸载时模板 ref 可能已被置空，那时再取就拿不到监听目标了。
+    boundDialog = dialog;
     dialog.addEventListener("close", handleClose);
     if (lightDismiss && !supportsClosedBy) {
       dialog.addEventListener("pointerdown", handlePointerDown);
@@ -85,8 +89,9 @@ export function useNativeDialog(
   });
 
   onUnmounted(() => {
-    const dialog = dialogRef.value;
+    const dialog = boundDialog;
     if (!dialog) return;
+    boundDialog = null;
     dialog.removeEventListener("close", handleClose);
     dialog.removeEventListener("pointerdown", handlePointerDown);
     dialog.removeEventListener("pointerup", handlePointerUp);

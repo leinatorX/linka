@@ -5,6 +5,7 @@ import { Check, Copy, Edit3, ExternalLink, Eye, EyeOff, ShieldCheck, Trash2 } fr
 import { useVault } from "../../composables/useVault";
 import type { VaultItemDetail, VaultItemSummary } from "../../types";
 import { ClipboardUnavailableError, copyToClipboard } from "../../utils/clipboard";
+import { toSafeHttpUrl } from "../../utils/safeUrl";
 import VaultServiceIcon from "./VaultServiceIcon.vue";
 
 interface DetailFieldItem {
@@ -157,7 +158,8 @@ function formatDate(raw?: string): string {
 }
 
 function isSafeHttpUrl(url: string): boolean {
-  return /^https?:\/\//i.test(url.trim());
+  // 统一走安全地址工具：只放行 http/https，其余协议一律当作不安全。
+  return Boolean(toSafeHttpUrl(url));
 }
 
 async function loadDetail() {
@@ -246,7 +248,7 @@ async function copyText(text: string | undefined, fieldName: string, toastMsg: s
             <div class="vault-field-value-wrap">
               <a
                 v-if="field.kind === 'url' && isSafeHttpUrl(field.value)"
-                :href="field.value"
+                :href="toSafeHttpUrl(field.value)"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="vault-link-val"

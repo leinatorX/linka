@@ -134,7 +134,6 @@ export interface VaultItemSummary {
   credentialType: VaultCredentialType;
   iconUrl: string;
   tags: string[];
-  preview: string;
   createdAt: string;
   updatedAt: string;
 }

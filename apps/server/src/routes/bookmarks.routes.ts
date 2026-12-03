@@ -1,13 +1,28 @@
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import {
+  BookmarkUrlError,
   createBookmark,
   deleteBookmark,
+  findBookmarkByUrl,
   getBookmarkById,
   listBookmarks,
   updateBookmark
 } from "../services/bookmarks.js";
 import { isValidUrl } from "../utils/url.js";
 import * as shared from "./shared.js";
+
+/** 书签更新允许修改的字段。Zod 默认剔除未声明的字段。 */
+const updateBookmarkSchema = z.object({
+  title: z.string().max(1000).optional(),
+  category: z.string().max(32).optional(),
+  summary: z.string().max(5000).optional(),
+  pinned: z.boolean().optional(),
+  showOnHome: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  url: z.string().max(4000).optional(),
+  faviconUrl: z.string().max(1_500_000).optional()
+});
 
 export async function bookmarksRoutes(app: FastifyInstance) {
   app.post(
@@ -91,7 +106,20 @@ export async function bookmarksRoutes(app: FastifyInstance) {
     },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      const bookmark = updateBookmark(id, shared.ownerIdFrom(request), request.body as Record<string, unknown>);
+      // 字段白名单：未声明的字段在进入服务层前被剔除，避免服务层误消费额外字段。
+      const parsed = updateBookmarkSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ message: "书签字段不合法" });
+      }
+      let bookmark;
+      try {
+        bookmark = updateBookmark(id, shared.ownerIdFrom(request), parsed.data);
+      } catch (error) {
+        if (error instanceof BookmarkUrlError) {
+          return reply.code(400).send({ message: error.message });
+        }
+        throw error;
+      }
 
       if (!bookmark) {
         return reply.code(404).send({ message: "收藏不存在" });
@@ -143,11 +171,7 @@ export async function bookmarksRoutes(app: FastifyInstance) {
     },
     async (request) => {
       const query = request.query as Record<string, string | undefined>;
-      const found = query.url
-        ? listBookmarks({ userId: shared.ownerIdFrom(request), archived: true }).find(
-            (bookmark) => bookmark.url === query.url || bookmark.normalizedUrl === query.url
-          )
-        : null;
+      const found = query.url ? findBookmarkByUrl(shared.ownerIdFrom(request), query.url) : null;
 
       return {
         exists: Boolean(found),

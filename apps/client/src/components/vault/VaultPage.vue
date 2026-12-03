@@ -4,7 +4,8 @@ import { onBeforeRouteLeave } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { AlertCircle, Eye, EyeOff, KeyRound, Lock, Plus, Search, ShieldCheck, Unlock, X } from "@lucide/vue";
 import { useNativeDialog } from "../../composables/useNativeDialog";
-import { useVault } from "../../composables/useVault";
+import { VAULT_MASTER_PASSWORD_MIN_LENGTH, useVault } from "../../composables/useVault";
+import { HttpError } from "../../api";
 import ConfirmDialog from "../common/ConfirmDialog.vue";
 import VaultItemDetail from "./VaultItemDetail.vue";
 import VaultItemForm from "./VaultItemForm.vue";
@@ -32,6 +33,7 @@ const resetDialogRef = ref<HTMLDialogElement | null>(null);
 const {
   isInitialized,
   isUnlocked,
+  needsProofRegistration,
   items,
   searchInput,
   selectedCategory,
@@ -51,6 +53,8 @@ const masterPassword = ref("");
 const confirmMasterPassword = ref("");
 const formError = ref("");
 const showPassword = ref(false);
+// 旧保险箱首次登记服务端校验值时需要登录密码再认证。
+const unlockLoginPassword = ref("");
 
 const isEditing = ref(false);
 const editingDetail = ref<VaultDetailRecord | null>(null);
@@ -173,16 +177,21 @@ async function handleUnlock() {
   if (!masterPassword.value) return;
   formError.value = "";
   try {
-    await unlock(masterPassword.value);
+    await unlock(masterPassword.value, needsProofRegistration.value ? unlockLoginPassword.value : undefined);
     masterPassword.value = "";
+    unlockLoginPassword.value = "";
   } catch (e: any) {
+    if (e instanceof HttpError && e.status === 409 && e.code === "VAULT_REAUTH_REQUIRED") {
+      formError.value = t("vault.reauthHint");
+      return;
+    }
     formError.value = e.message || t("vault.passwordMismatch");
   }
 }
 
 async function handleSetup() {
   formError.value = "";
-  if (masterPassword.value.length < 6) {
+  if (masterPassword.value.length < VAULT_MASTER_PASSWORD_MIN_LENGTH) {
     formError.value = t("vault.masterPasswordMinLength");
     return;
   }
@@ -195,7 +204,7 @@ async function handleSetup() {
     masterPassword.value = "";
     confirmMasterPassword.value = "";
   } catch (e: any) {
-    formError.value = e.message || "初始化失败";
+    formError.value = e.message || t("vault.passwordMismatch");
   }
 }
 
@@ -452,6 +461,21 @@ async function handleSaveItem(payload: any, id?: string) {
               </div>
             </div>
 
+            <div v-if="needsProofRegistration" class="form-group">
+              <label :for="`${authIdBase}-unlock-login-pwd`" class="visually-hidden">
+                {{ t("vault.reauthLoginPassword") }}
+              </label>
+              <div class="password-input-wrapper">
+                <input
+                  :id="`${authIdBase}-unlock-login-pwd`"
+                  v-model="unlockLoginPassword"
+                  type="password"
+                  :placeholder="t('vault.reauthLoginPasswordPlaceholder')"
+                  autocomplete="current-password"
+                />
+              </div>
+            </div>
+
             <div v-if="formError" class="error-msg" role="alert">{{ formError }}</div>
 
             <button class="library-button primary btn-auth-submit" :disabled="loading" type="submit">
@@ -461,7 +485,7 @@ async function handleSaveItem(payload: any, id?: string) {
 
             <div class="reset-wrapper">
               <button type="button" class="btn-text-danger" @click="openResetConfirm">
-                忘记密码？注销并清空保险箱
+                {{ t("vault.forgotPassword") }}
               </button>
             </div>
           </form>

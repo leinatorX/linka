@@ -15,9 +15,10 @@ import swaggerUi from "@fastify/swagger-ui";
 
 const app = Fastify({
   logger: true,
-  // 头像接口单独限制为 2MB。这里只覆盖助手附件：最多 4 个、单个原文 8MB，
-  // base64 后约 11MB，再留 JSON 包装余量，避免 100MB 请求把进程打满。
-  bodyLimit: 48 * 1024 * 1024,
+  // 全局只给普通接口留 2MB（头像接口单独限制为 2MB）。
+  // 助手附件走 base64 JSON，体量最大，只在对应路由上单独放宽到 48MB，
+  // 避免任何接口都能把 48MB 请求体读进内存。
+  bodyLimit: 2 * 1024 * 1024,
   // 反向代理场景下开启后，request.ip 才是真实客户端 IP，登录限流才能准确生效。
   trustProxy: config.trustProxy
 });

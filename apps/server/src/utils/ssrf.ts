@@ -7,6 +7,7 @@
 import dns from "node:dns/promises";
 import net from "node:net";
 import { config } from "../config.js";
+import { pinnedRequest, type PinnedRequestInit } from "./pinnedHttp.js";
 
 export class BlockedUrlError extends Error {
   constructor(message: string) {
@@ -30,22 +31,41 @@ const IPV4_BLOCKED_RANGES: Array<[number, number, string]> = [
   [0xc0000000, 0xc00000ff, "192.0.0.0/24 IETF 协议保留"],
   [0xc0000200, 0xc00002ff, "192.0.2.0/24 文档保留"],
   [0xc0a80000, 0xc0a8ffff, "192.168.0.0/16 私有网络"],
+  [0xc0586300, 0xc05863ff, "192.88.99.0/24 6to4 中继（已废弃）"],
   [0xc6336400, 0xc63364ff, "198.51.100.0/24 文档保留"],
   [0xcb007100, 0xcb0071ff, "203.0.113.0/24 文档保留"],
   [0xe0000000, 0xffffffff, "224.0.0.0/4 组播及保留地址"]
 ];
 
-// IPv6 禁止区间：[起始地址, 结束地址, 说明]，地址为 128 位 BigInt。
-// 注意位偏移：group[i] 对应 bits [16*(7-i), 16*(8-i)-1]，
-// 即 group[0] 位于最高位 112-127，group[7] 位于最低位 0-15。
-const IPV6_BLOCKED_RANGES: Array<[bigint, bigint, string]> = [
-  [0x0n, 0x0n, ":: 未指定地址"],
-  [0x1n, 0x1n, "::1 环回地址"],
-  [0xfc00n << 112n, 0xfdffn << 112n, "fc00::/7 唯一本地地址"],
-  [0xfe80n << 112n, 0xfebfn << 112n, "fe80::/10 链路本地地址"],
-  [0xff00n << 112n, 0xffffn << 112n, "ff00::/8 组播地址"],
-  [(0x2001n << 112n) | (0x0db8n << 96n), (0x2001n << 112n) | (0x0db8n << 96n) | 0xffffffffn, "2001:db8::/32 文档保留"]
+// IPv6 禁止区间：[网络前缀, 前缀长度, 说明]，前缀以 128 位 BigInt 表示，group[0] 位于最高位。
+// 上界由前缀长度推导并把全部主机位置 1。旧写法把前缀值直接当上界，
+// 会漏掉区间末段地址（例如 fdff::1 仍属 fc00::/7，却大于 0xfdff<<112）。
+const IPV6_BLOCKED_CIDRS: Array<[bigint, number, string]> = [
+  [0x0n, 128, ":: 未指定地址"],
+  [0x1n, 128, "::1 环回地址"],
+  [(0x0064n << 112n) | (0xff9bn << 96n) | (0x1n << 64n), 48, "64:ff9b:1::/48 本地 NAT64"],
+  [0x100n << 112n, 64, "100::/64 丢弃地址"],
+  [0x2001n << 112n, 32, "2001::/32 Teredo"],
+  [(0x2001n << 112n) | (0x0db8n << 96n), 32, "2001:db8::/32 文档保留"],
+  [0x2002n << 112n, 16, "2002::/16 6to4"],
+  [0x3fffn << 112n, 20, "3fff::/20 文档保留"],
+  [0x5f00n << 112n, 16, "5f00::/16 SRv6 段标识"],
+  [0xfc00n << 112n, 7, "fc00::/7 唯一本地地址"],
+  [0xfe80n << 112n, 10, "fe80::/10 链路本地地址"],
+  [0xff00n << 112n, 8, "ff00::/8 组播地址"]
 ];
+
+/** 由 CIDR 前缀推导完整的 [起始, 结束] 区间。 */
+function cidrToRange(base: bigint, prefixLength: number): [bigint, bigint] {
+  const hostBits = BigInt(128 - prefixLength);
+  const start = (base >> hostBits) << hostBits;
+  return [start, start | ((1n << hostBits) - 1n)];
+}
+
+const IPV6_BLOCKED_RANGES: Array<[bigint, bigint, string]> = IPV6_BLOCKED_CIDRS.map(([base, prefix, reason]) => {
+  const [start, end] = cidrToRange(base, prefix);
+  return [start, end, reason];
+});
 
 /** 把点分十进制 IPv4 转换为 32 位无符号整数；非法格式返回 null。 */
 function parseIPv4(value: string): number | null {
@@ -171,17 +191,18 @@ function isBlockedIpLiteral(host: string, allowBenchmarkFakeIp: boolean): string
     }
 
     // IPv4 映射（::ffff:a.b.c.d）与 NAT64（64:ff9b::/96）内嵌真实 IPv4，需按 IPv4 规则二次判定。
-    // ::ffff:0:0/96 的 ffff 位于 group[5]（bits 32-47），64:ff9b::/96 前缀占 group[0..5]（bits 0-95）。
+    // 掩码必须覆盖完整的前 96 位：旧写法只比对 bits 32-47，任何 group[5] 为 0xffff 的地址都会被误判为映射地址。
+    const top96Mask = ((1n << 96n) - 1n) << 32n;
     const mappedPrefix = 0xffffn << 32n;
     const nat64Prefix = (0x0064n << 112n) | (0xff9bn << 96n);
-    if ((address & mappedPrefix) === mappedPrefix || (address & nat64Prefix) === nat64Prefix) {
+    if ((address & top96Mask) === mappedPrefix || (address & top96Mask) === nat64Prefix) {
       const embedded = Number(address & 0xffffffffn) >>> 0;
       if (!allowBenchmarkFakeIp && embedded >= BENCHMARK_FAKE_IP_START && embedded <= BENCHMARK_FAKE_IP_END) {
-        return "198.18.0.0/15 基准测试保留（IPv4 映射地址）";
+        return "198.18.0.0/15 基准测试保留（内嵌 IPv4 地址）";
       }
       for (const [start, end, reason] of IPV4_BLOCKED_RANGES) {
         if (embedded >= start && embedded <= end) {
-          return `${reason}（IPv4 映射地址）`;
+          return `${reason}（内嵌 IPv4 地址）`;
         }
       }
       return null;
@@ -230,12 +251,21 @@ export interface AssertPublicUrlOptions {
   allowFakeIp?: boolean;
 }
 
+export interface ResolvedPublicTarget {
+  url: URL;
+  /** 校验通过的全部地址；固定地址传输层只会连接其中的地址。 */
+  addresses: string[];
+}
+
 /**
- * 校验一个待请求的 URL 是否指向公网地址。
+ * 校验一个待请求的 URL 是否指向公网地址，并返回校验通过的地址列表。
  * 校验分两层：字面量 IP 直接判定；域名先做 DNS 解析再对解析结果逐个判定。
- * @returns 校验通过返回解析后的 URL；被拦截则抛出 BlockedUrlError。
+ * @returns 校验通过返回解析后的 URL 与地址；被拦截则抛出 BlockedUrlError。
  */
-export async function assertPublicUrl(rawUrl: string, options: AssertPublicUrlOptions = {}): Promise<URL> {
+export async function resolvePublicTarget(
+  rawUrl: string,
+  options: AssertPublicUrlOptions = {}
+): Promise<ResolvedPublicTarget> {
   const allowFakeIp = options.allowFakeIp ?? config.allowFakeIp;
   let parsed: URL;
   try {
@@ -260,7 +290,7 @@ export async function assertPublicUrl(rawUrl: string, options: AssertPublicUrlOp
     if (reason) {
       throw new BlockedUrlError(`出于安全原因，不允许访问内网地址（${reason}）。`);
     }
-    return parsed;
+    return { url: parsed, addresses: [hostname] };
   }
 
   const addresses = await resolveHostAddresses(hostname);
@@ -271,10 +301,15 @@ export async function assertPublicUrl(rawUrl: string, options: AssertPublicUrlOp
     }
   }
 
-  return parsed;
+  return { url: parsed, addresses };
 }
 
-export interface SafeFetchOptions extends RequestInit {
+/** 只校验 URL 是否指向公网，不返回地址；供不需要发起请求的调用方使用。 */
+export async function assertPublicUrl(rawUrl: string, options: AssertPublicUrlOptions = {}): Promise<URL> {
+  return (await resolvePublicTarget(rawUrl, options)).url;
+}
+
+export interface SafeFetchOptions extends PinnedRequestInit {
   /** 允许跟随的重定向次数上限，默认为 3。 */
   maxRedirects?: number;
   /** 是否允许域名经 DNS 解析到 198.18.0.0/15 Fake-IP。 */
@@ -283,18 +318,17 @@ export interface SafeFetchOptions extends RequestInit {
 
 /**
  * 带内网防护的 fetch：每一跳重定向都会重新做一次公网地址校验，
- * 避免攻击者用「公网 URL → 302 → 内网地址」的方式绕过字面量检查。
+ * 并且实际连接只使用本次校验通过的地址，避免攻击者用「公网 URL → 302 → 内网地址」
+ * 或 DNS 重绑定（校验后解析结果变化）绕过检查。
  */
 export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}): Promise<Response> {
   const { maxRedirects = 3, allowFakeIp, ...init } = options;
   let currentUrl = rawUrl;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const target = await assertPublicUrl(currentUrl, { allowFakeIp });
-    const response = await fetch(target.toString(), {
-      ...init,
-      redirect: "manual"
-    });
+    const target = await resolvePublicTarget(currentUrl, { allowFakeIp });
+    // 重定向由本函数逐跳处理，传输层不会自行跟随。
+    const response = await pinnedRequest(target.url, target.addresses, init);
 
     const isRedirect = response.status >= 300 && response.status < 400;
     const location = response.headers.get("location");
@@ -307,7 +341,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
     }
 
     // 相对地址需要基于当前地址解析，绝对地址则原样使用。
-    currentUrl = new URL(location, target).toString();
+    currentUrl = new URL(location, target.url).toString();
   }
 
   throw new BlockedUrlError("重定向次数过多，已终止请求。");

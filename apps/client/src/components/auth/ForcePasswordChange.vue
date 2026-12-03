@@ -58,7 +58,8 @@ function handleSubmit() {
     return;
   }
 
-  if (newPassword.value.length < 6) {
+  // 与服务端规则保持一致：长度按原文计算，但纯空白字符不计入有效长度。
+  if (newPassword.value.length < 8 || newPassword.value.trim().length < 8) {
     localError.value = t("auth.force.tooShort");
     return;
   }

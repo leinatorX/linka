@@ -55,4 +55,18 @@ describe("RateLimiter", () => {
 
     limiter.dispose();
   });
+
+  it("键数量达到上限后不再为新键分配内存", () => {
+    const limiter = new RateLimiter({ name: "测试", windowMs: 60_000, max: 10, maxKeys: 2 });
+
+    expect(limiter.check("a").allowed).toBe(true);
+    expect(limiter.check("b").allowed).toBe(true);
+
+    // 新键不再进入计数表，直接按限流处理，避免攻击者用随机键撑爆内存。
+    const overflow = limiter.check("c");
+    expect(overflow.allowed).toBe(false);
+    expect(overflow.retryAfterSeconds).toBeGreaterThan(0);
+
+    limiter.dispose();
+  });
 });

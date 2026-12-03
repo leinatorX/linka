@@ -4,6 +4,7 @@ import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../common/ConfirmDialog.vue";
 import type { Bookmark } from "../../types";
+import { toSafeImageSrc } from "../../utils/safeUrl";
 
 defineProps<{
   bookmarks: Bookmark[];
@@ -73,7 +74,12 @@ function handleCancelDelete() {
         style="padding: 12px 20px"
       >
         <div class="bookmark-manage-info">
-          <img v-if="bookmark.faviconUrl" :src="bookmark.faviconUrl" alt="" class="bookmark-manage-icon" />
+          <img
+            v-if="toSafeImageSrc(bookmark.faviconUrl)"
+            :src="toSafeImageSrc(bookmark.faviconUrl)"
+            alt=""
+            class="bookmark-manage-icon"
+          />
           <div v-else class="bookmark-manage-icon-placeholder">
             <Link2 :size="16" />
           </div>

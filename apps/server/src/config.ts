@@ -109,9 +109,12 @@ function resolveTrustProxy() {
 function resolveAllowFakeIp() {
   const raw = process.env.LINKA_ALLOW_FAKE_IP;
   if (typeof raw === "string") {
-    return !["0", "false", "no", "off"].includes(raw.trim().toLowerCase());
+    // 只有明确写出开启值才放行，未知取值不再被当成默认开启。
+    return ["1", "true", "yes", "on"].includes(raw.trim().toLowerCase());
   }
-  return true;
+  // 本机开发常用 Clash/Mihomo 等 TUN 代理，域名会解析到 Fake-IP 网段，因此非生产环境默认放行；
+  // 生产部署一般没有这类代理，默认关闭，避免把保留网段当成公网目标。
+  return process.env.NODE_ENV !== "production";
 }
 
 export const config: AppConfig = {

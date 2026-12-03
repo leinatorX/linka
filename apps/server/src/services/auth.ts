@@ -59,6 +59,8 @@ const selectSessionWithUser = db.prepare(`
   WHERE sessions.token_hash = ?
 `);
 const deleteSession = db.prepare("DELETE FROM sessions WHERE token_hash = ?");
+// 真正改密后撤销该账号的其余登录会话，只保留当前这一个。
+const deleteOtherSessions = db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?");
 const deleteExpiredSessions = db.prepare("DELETE FROM sessions WHERE expires_at <= ?");
 
 export interface PublicUser {
@@ -125,7 +127,12 @@ function parseCookie(header: string | undefined, name: string) {
   for (const part of parts) {
     const [rawKey, ...rawValue] = part.trim().split("=");
     if (rawKey === name) {
-      return decodeURIComponent(rawValue.join("="));
+      // 畸形 Cookie（含非法百分号转义）按无会话处理，不能让解码异常变成 500。
+      try {
+        return decodeURIComponent(rawValue.join("="));
+      } catch {
+        return "";
+      }
     }
   }
   return "";
@@ -238,7 +245,8 @@ export function getSessionFromRequest(request: FastifyRequest) {
 export function requireAuth(request: FastifyRequest, reply: FastifyReply) {
   const session = getSessionFromRequest(request);
   if (!session) {
-    reply.code(401).send({ message: "请先登录" });
+    // 带上稳定错误码：前端据此区分"登录失效"与"保险箱锁定"（后者也是 401）。
+    reply.code(401).send({ message: "请先登录", code: "UNAUTHENTICATED" });
     return null;
   }
   return session.user;
@@ -293,10 +301,32 @@ export function logout(request: FastifyRequest) {
   }
 }
 
+export const PASSWORD_MIN_LENGTH = 8;
+
+export type UpdateCredentialsResult =
+  | { status: "not_found" }
+  | { status: "invalid_password" }
+  | { status: "invalid_username" }
+  | { status: "password_required" }
+  | { status: "weak_password" }
+  | { status: "same_password" }
+  | { status: "updated"; user: PublicUser; passwordChanged: boolean };
+
+/**
+ * 修改账号信息。
+ *
+ * 关键约束：
+ * - 新密码不做裁剪。首尾空格属于密码本身，裁剪会让"只输入空格"的请求被当成"不改密码"，
+ *   却照样清除强制改密标记。
+ * - 处于强制改密状态时必须真正更换密码，且新密码不能与当前密码或初始口令相同；
+ *   只有密码确实变化才清除标记。
+ * - 改密成功后撤销该账号其余登录会话，防止旧会话在标记解除后继续访问。
+ */
 export function updateCredentials(
   userId: string,
-  input: { currentPassword: string; username: string; avatarUrl?: string; newPassword?: string }
-) {
+  input: { currentPassword: string; username: string; avatarUrl?: string; newPassword?: string },
+  currentSessionHash?: string
+): UpdateCredentialsResult {
   const current = selectUser.get() as UserRecord | undefined;
   if (!current || current.id !== userId) {
     return { status: "not_found" as const };
@@ -307,27 +337,53 @@ export function updateCredentials(
   }
 
   const username = input.username.trim();
-  const password = input.newPassword
-    ? hashPassword(input.newPassword)
+  if (username.length < 3) {
+    return { status: "invalid_username" as const };
+  }
+
+  const newPassword = input.newPassword;
+  if (!newPassword && current.must_change_password) {
+    return { status: "password_required" as const };
+  }
+  if (newPassword) {
+    // 长度按原文计算，但纯空白组成的密码同样视为弱密码，避免一串空格绕过最小长度。
+    if (newPassword.length < PASSWORD_MIN_LENGTH || newPassword.trim().length < PASSWORD_MIN_LENGTH) {
+      return { status: "weak_password" as const };
+    }
+    if (newPassword === config.defaultPassword || verifyPassword(newPassword, current)) {
+      return { status: "same_password" as const };
+    }
+  }
+
+  const password = newPassword
+    ? hashPassword(newPassword)
     : {
         hash: current.password_hash,
         salt: current.password_salt
       };
+  const passwordChanged = Boolean(newPassword);
   const next: UserRecord = {
     id: current.id,
     username,
     avatar_url: input.avatarUrl?.trim() ?? current.avatar_url,
     password_hash: password.hash,
     password_salt: password.salt,
-    must_change_password: 0,
+    // 只改用户名或头像时保留原有标记，避免未真正改密就解除强制改密。
+    must_change_password: passwordChanged ? 0 : current.must_change_password,
     created_at: current.created_at,
     updated_at: new Date().toISOString()
   };
 
   updateUserCredentials.run(next);
+
+  if (passwordChanged) {
+    deleteOtherSessions.run(current.id, currentSessionHash ?? "");
+  }
+
   return {
-    status: "updated" as const,
-    user: toPublicUser(next)
+    status: "updated",
+    user: toPublicUser(next),
+    passwordChanged
   };
 }
 

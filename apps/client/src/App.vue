@@ -20,6 +20,7 @@ import EditBookmarkModal from "./components/settings/EditBookmarkModal.vue";
 import SettingsPage from "./components/settings/SettingsPage.vue";
 import ToolboxContainer from "./tools/ToolboxContainer.vue";
 import { RouterLink, RouterView } from "vue-router";
+import { UNAUTHENTICATED_EVENT } from "./api";
 import { useVault, useVaultSession } from "./composables/useVault";
 
 import { useAiSettings } from "./composables/useAiSettings";
@@ -96,6 +97,7 @@ const {
   visibleBookmarks,
   markIconFailed,
   loadBookmarks,
+  resetBookmarks,
   addBookmarkFromSettings,
   togglePinned,
   toggleArchived,
@@ -145,6 +147,7 @@ const {
   removeAssistantAttachment,
   askAssistant,
   stopAssistant,
+  resetAssistantSession,
   toggleReasoningCollapsed
 } = useAssistant({
   loadBookmarks,
@@ -183,6 +186,7 @@ const {
   onModelDragEnd,
   testModel,
   loadAiSettings,
+  resetAiSettingsSession,
   addAiProvider,
   removeAiProvider,
   cancelDeleteProvider,
@@ -216,9 +220,12 @@ reloadCategoriesFromAssistant = loadCategories;
 
 async function initializeAppData() {
   await loadCategories();
-  await syncBookmarksFromRoute();
-  await loadAiSettings();
-  await loadAssistantConversations({ openFirst: true });
+  // 其余数据互不依赖，并行加载且各自兜底：书签加载失败不应连带跳过 AI 配置与历史。
+  await Promise.allSettled([
+    syncBookmarksFromRoute(),
+    loadAiSettings(),
+    loadAssistantConversations({ openFirst: true })
+  ]);
 }
 
 async function syncBookmarksFromRoute() {
@@ -310,18 +317,44 @@ watch(authUser, (user, previous) => {
   if (!user && previous) void lockVaultSession();
 });
 
+/** 清理属于上一个登录会话的本地敏感状态：保险箱、助手草稿与附件、已揭示的密钥、书签列表与弹窗。 */
+function clearLocalSessionState() {
+  void lockVaultSession();
+  resetAssistantSession();
+  resetBookmarks();
+  // 已揭示的密钥与在途的揭示请求一并作废，防止登出后明文密钥再回到内存。
+  resetAiSettingsSession();
+  assistantOpen.value = false;
+  settingsTab.value = "account";
+}
+
 async function handleLogout() {
-  await lockVaultSession();
-  await signOut();
+  // 先清本地登录态并作废在途请求（不等待网络），再清理其余本地状态。
+  const serverSignedOut = await signOut();
+  clearLocalSessionState();
   await router.push("/");
+  if (!serverSignedOut) {
+    showToast(t("auth.logoutFailed"));
+  }
+}
+
+/** 服务端返回登录失效（401 + UNAUTHENTICATED）时由请求层广播，这里统一处理。 */
+function handleSessionExpired() {
+  if (!authUser.value) return;
+  void signOut();
+  clearLocalSessionState();
+  void router.push("/");
+  showToast(t("auth.sessionExpired"));
 }
 
 onMounted(async () => {
+  // 全局监听同步注册：不能放在 await 之后，否则初始化期间卸载会漏掉清理。
+  document.addEventListener("click", closeDropdowns);
+  window.addEventListener(UNAUTHENTICATED_EVENT, handleSessionExpired);
   await loadCurrentUser();
   if (authUser.value && !authUser.value.mustChangePassword) {
     await initializeAppData();
   }
-  document.addEventListener("click", closeDropdowns);
 });
 
 watch(
@@ -337,6 +370,7 @@ watch(
 
 onUnmounted(() => {
   document.removeEventListener("click", closeDropdowns);
+  window.removeEventListener(UNAUTHENTICATED_EVENT, handleSessionExpired);
 });
 </script>
 

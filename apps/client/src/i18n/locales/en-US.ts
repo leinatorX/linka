@@ -31,6 +31,9 @@ export default {
   },
   auth: {
     checkingStatus: "Checking login status...",
+    logoutFailed:
+      "Server sign-out failed: local state was cleared, but the session may still be valid. Check your network and try again.",
+    sessionExpired: "Your session has expired. Please sign in again.",
     loginDesc: "Manage your bookmarks and AI configurations after logging in.",
     defaultAccountHint:
       "Default deployment account: admin / linka123456. Please change it in settings after logging in.",
@@ -49,13 +52,13 @@ export default {
       currentPassword: "Current password",
       currentPlaceholder: "Enter the default password",
       newPassword: "New password",
-      newPlaceholder: "At least 6 characters",
+      newPlaceholder: "At least 8 characters",
       confirmPassword: "Confirm new password",
       confirmPlaceholder: "Enter the new password again",
       currentRequired: "Please enter the current password.",
       newRequired: "Please enter a new password.",
       mismatch: "The two new passwords do not match.",
-      tooShort: "The new password must be at least 6 characters.",
+      tooShort: "The new password must be at least 8 characters.",
       submit: "Set new password",
       logout: "Sign out"
     }
@@ -94,6 +97,8 @@ export default {
       searchEngine: "Search Engine",
       searchApiKey: "API Key",
       searchApiKeyPlaceholder: "Enter search engine API key",
+      apiKeySetPlaceholder: "Key saved — leave blank to keep it",
+      apiKeyClear: "Clear saved key",
       searchBaseUrl: "SearXNG URL",
       searchBaseUrlPlaceholder: "e.g. https://searxng.example.com",
       searchMaxResults: "Max Results"
@@ -268,7 +273,11 @@ export default {
       searchWeb: "/search",
       searchWebDesc: "Search the web for real-time information",
       fetchWeb: "/fetch",
-      fetchWebDesc: "Fetch and read the content of a specific URL"
+      fetchWebDesc: "Fetch and read the content of a specific URL",
+      noCommandsFound: "No matching commands found"
+    },
+    mentions: {
+      noBookmarksFound: "No matching bookmarks or categories found"
     }
   },
   library: {
@@ -405,8 +414,12 @@ export default {
     unlockDesc: "Enter Master Password to view and use your stored credentials",
     masterPassword: "Master Password",
     confirmMasterPassword: "Confirm Master Password",
-    masterPasswordMinLength: "Master Password must be at least 6 characters",
+    masterPasswordMinLength: "Master Password must be at least 8 characters",
     passwordMismatch: "Master Passwords do not match",
+    reauthHint: "The vault needs to be re-linked: please also enter your login password to unlock",
+    reauthLoginPassword: "Login password",
+    reauthLoginPasswordPlaceholder: "Enter your login password to finish linking the vault",
+    forgotPassword: "Forgot password? Reset and clear the vault",
     unlock: "Unlock",
     lock: "Lock Vault",
     setupBtn: "Initialize & Unlock",

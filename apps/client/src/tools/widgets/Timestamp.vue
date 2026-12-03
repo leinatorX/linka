@@ -114,10 +114,17 @@ function convertDateToTs() {
   let str = dtInput.value.trim();
   str = str.replace(/\//g, "-");
 
+  // 固定偏移时区：Asia/Shanghai 全年 UTC+8 且无夏令时，可以按固定偏移精确换算。
+  const fixedOffset = FIXED_OFFSET_TIMEZONES[dtTimezone.value];
+  // 用户显式写了时区（结尾的 Z 或 ±HH:MM）时以输入为准，不再套用下拉框的时区。
+  const hasExplicitZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(str);
+
   let d: Date;
   if (dtTimezone.value === "UTC") {
     if (!str.endsWith("Z")) str += "Z";
     d = new Date(str);
+  } else if (fixedOffset !== undefined && !hasExplicitZone) {
+    d = parseWithFixedOffset(str, fixedOffset);
   } else {
     d = new Date(str);
   }
@@ -129,6 +136,21 @@ function convertDateToTs() {
   let result = d.getTime();
   if (dtOutputUnit.value === "s") result = Math.floor(result / 1000);
   dtOutput.value = result.toString();
+}
+
+/** 无夏令时的固定偏移时区表，单位为毫秒。 */
+const FIXED_OFFSET_TIMEZONES: Record<string, number> = {
+  "Asia/Shanghai": 8 * 60 * 60 * 1000
+};
+
+/** 把"墙上时间"按固定偏移时区解释成真实时刻：先当 UTC 解析，再减去偏移量。 */
+function parseWithFixedOffset(value: string, offsetMs: number) {
+  const normalized = value.includes("T") ? value : value.replace(" ", "T");
+  const asUtc = new Date(`${normalized}Z`);
+  if (isNaN(asUtc.getTime())) {
+    return asUtc;
+  }
+  return new Date(asUtc.getTime() - offsetMs);
 }
 </script>
 

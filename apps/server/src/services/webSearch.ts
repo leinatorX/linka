@@ -21,7 +21,9 @@ export interface WebSearchSettings {
 export interface PublicWebSearchSettings {
   enabled: boolean;
   engine: SearchEngine;
+  /** 明文密钥不再下发给浏览器，只用这个标记告诉前端是否已配置。 */
   apiKey: string;
+  apiKeySet: boolean;
   baseUrl: string;
   maxResults: number;
 }
@@ -78,12 +80,16 @@ export function getPublicSearchSettings(): PublicWebSearchSettings {
   return {
     enabled: settings.enabled,
     engine: settings.engine,
-    apiKey: settings.apiKey,
+    apiKey: "",
+    apiKeySet: Boolean(settings.apiKey),
     baseUrl: settings.baseUrl,
     maxResults: settings.maxResults
   };
 }
 
+/**
+ * 保存搜索设置。apiKey 省略表示保持不变，传空字符串表示清除。
+ */
 export function saveSearchSettings(value: Partial<WebSearchSettings>): PublicWebSearchSettings {
   const current = getSearchSettings();
   const next: WebSearchSettings = {
@@ -215,7 +221,10 @@ async function searchSearXNG(query: string, settings: WebSearchSettings): Promis
 
   const response = await fetch(url.toString(), {
     headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(15000)
+    signal: AbortSignal.timeout(15000),
+    // SearXNG 地址由管理员配置，允许指向内网；但拒绝跟随重定向，
+    // 防止实例被篡改后把请求带到未受控的地址。
+    redirect: "error"
   });
 
   if (!response.ok) {

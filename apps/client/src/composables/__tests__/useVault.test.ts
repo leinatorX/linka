@@ -7,6 +7,15 @@ vi.mock("vue", async () => ({
   onUnmounted: (callback: () => void) => hooks.cleanup.push(callback)
 }));
 vi.mock("../../api", () => ({
+  HttpError: class HttpError extends Error {
+    status: number;
+    code?: string;
+    constructor(status: number, message: string, code?: string) {
+      super(message);
+      this.status = status;
+      this.code = code;
+    }
+  },
   createVaultItem: vi.fn(),
   deleteVaultItem: vi.fn(),
   updateVaultItem: vi.fn(),
@@ -21,6 +30,7 @@ vi.mock("../../api", () => ({
 }));
 vi.mock("../../utils/vaultCrypto", () => ({
   deriveVaultKey: vi.fn(async () => ({ kind: "master-key" })),
+  computeUnlockProof: vi.fn(async () => "f".repeat(64)),
   deriveLegacyRawKey: vi.fn(async () => new Uint8Array([1, 2, 3, 4])),
   importAesKey: vi.fn(async (raw: Uint8Array) => ({ kind: "imported-legacy", raw })),
   verifyVaultKey: vi.fn(async () => true),
@@ -144,7 +154,14 @@ describe("保险箱应用级会话", () => {
         resolveUnlock = resolve;
       })
     );
+    // 清掉夹具首次解锁留下的调用记录，下面的等待条件只针对本次解锁。
+    vi.mocked(api.unlockVault).mockClear();
     const pending = vault.unlock("测试密码");
+    // 先让解锁请求真正发出，再锁定：模拟"服务端已签发令牌但响应迟到"的场景。
+    for (let i = 0; i < 20 && vi.mocked(api.unlockVault).mock.calls.length === 0; i += 1) {
+      await Promise.resolve();
+    }
+    expect(api.unlockVault).toHaveBeenCalledTimes(1);
     await vault.lock();
     resolveUnlock({ vaultToken: "late-session" });
     await pending;
@@ -176,7 +193,8 @@ describe("保险箱应用级会话", () => {
       isInitialized: true,
       isUnlocked: false,
       salt: "00112233445566778899aabbccddeeff",
-      verifier: "a".repeat(64)
+      verifier: "a".repeat(64),
+      needsProofRegistration: true
     });
     vi.mocked(api.unlockVault).mockResolvedValue({ vaultToken: "legacy-token" });
     vi.mocked(api.migrateVault).mockResolvedValue({ success: true });
@@ -190,7 +208,6 @@ describe("保险箱应用级会话", () => {
         credentialType: "api_key",
         iconUrl: "",
         tags: [],
-        preview: "",
         encryptedPayload: "cipher",
         iv: "iv",
         authTag: "tag",
@@ -222,7 +239,8 @@ describe("保险箱应用级会话", () => {
       isInitialized: true,
       isUnlocked: false,
       salt: "00112233445566778899aabbccddeeff",
-      verifier: "a".repeat(64)
+      verifier: "a".repeat(64),
+      needsProofRegistration: true
     });
     vi.mocked(api.unlockVault).mockResolvedValue({ vaultToken: "failed-migrate-token" });
     vi.mocked(api.migrateVault).mockRejectedValue(new Error("迁移失败"));

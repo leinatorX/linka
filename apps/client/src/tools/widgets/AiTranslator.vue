@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, onBeforeUnmount, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
-import { streamGenericChatMessage } from "../../api";
+import { getAiSettings, streamGenericChatMessage } from "../../api";
 import { copyToClipboard } from "../../utils/clipboard";
 import { RefreshCw, Copy, Check, ArrowLeftRight, X, Sparkles, Bot } from "@lucide/vue";
 
@@ -15,30 +15,40 @@ const copied = ref(false);
 
 const availableModels = ref<{ id: string; name: string }[]>([]);
 const selectedModelId = ref("");
+// 组件卸载或用户再次翻译时中止上一次请求，避免旧结果覆盖新结果。
+let abortController: AbortController | null = null;
 
 onMounted(async () => {
   try {
-    const res = await fetch("/api/settings/ai");
-    if (res.ok) {
-      const data = await res.json();
-      const models = [];
-      for (const provider of data.settings.providers) {
-        if (provider.enabled) {
-          for (const model of provider.models) {
-            if (model.enabled) {
-              models.push({ id: model.id, name: model.name });
-            }
+    const { settings } = await getAiSettings();
+    const models: { id: string; name: string }[] = [];
+    for (const provider of settings.providers) {
+      if (provider.enabled) {
+        for (const model of provider.models) {
+          if (model.enabled) {
+            models.push({ id: model.id, name: model.name });
           }
         }
       }
-      availableModels.value = models;
-      if (models.length > 0) {
-        selectedModelId.value = data.settings.activeModelId || models[0].id;
-      }
+    }
+    availableModels.value = models;
+    if (models.length > 0) {
+      // 顶层没有 activeModelId：默认模型取当前启用供应商自己的活动模型。
+      const activeProvider = settings.providers.find((provider) => provider.id === settings.activeProviderId);
+      const defaultModelId = activeProvider?.activeModelId;
+      selectedModelId.value = models.some((model) => model.id === defaultModelId)
+        ? (defaultModelId as string)
+        : models[0].id;
     }
   } catch (e) {
     console.error("Failed to fetch ai settings", e);
   }
+});
+
+onBeforeUnmount(() => {
+  abortController?.abort();
+  abortController = null;
+  isTranslating.value = false;
 });
 
 const { t } = useI18n();
@@ -87,6 +97,8 @@ ${sourceLang.value !== "Auto Detect" ? `原语言是 ${sourceLang.value}。` : "
 ${sourceText.value}`;
 
   try {
+    abortController?.abort();
+    abortController = new AbortController();
     await streamGenericChatMessage(
       {
         messages: [{ role: "user", content: prompt }],
@@ -103,11 +115,18 @@ ${sourceText.value}`;
         onDone: () => {
           isTranslating.value = false;
         }
-      }
+      },
+      { signal: abortController.signal }
     );
   } catch (err: any) {
+    if (err?.name === "AbortError") {
+      isTranslating.value = false;
+      return;
+    }
     error.value = err.message || t("toolbox.aiTranslator.failed");
     isTranslating.value = false;
+  } finally {
+    abortController = null;
   }
 }
 

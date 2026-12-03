@@ -34,6 +34,7 @@ export interface SlashCommandItem {
 import type { AssistantUiMessage } from "../../composables/useAssistant";
 import type { AiModelConfig, AssistantAttachment, AssistantConversation, Bookmark, Category } from "../../types";
 import { listBookmarks, listCategories } from "../../api";
+import { toSafeInlineImageSrc } from "../../utils/safeUrl";
 
 import AssistantBotAvatar from "./AssistantBotAvatar.vue";
 import AssistantHistory from "./AssistantHistory.vue";
@@ -268,6 +269,7 @@ function stopAssistantResize() {
   window.localStorage.setItem(panelWidthStorageKey, String(assistantPanelWidth.value));
   window.removeEventListener("pointermove", onAssistantResizeMove);
   window.removeEventListener("pointerup", stopAssistantResize);
+  window.removeEventListener("pointercancel", stopAssistantResize);
 }
 
 function startAssistantResize(event: PointerEvent) {
@@ -281,6 +283,8 @@ function startAssistantResize(event: PointerEvent) {
   document.body.style.userSelect = "none";
   window.addEventListener("pointermove", onAssistantResizeMove);
   window.addEventListener("pointerup", stopAssistantResize);
+  // 指针被系统中断（来电、切应用、触控取消）时也要结束拖拽，否则页面会一直禁止选中文字。
+  window.addEventListener("pointercancel", stopAssistantResize);
 }
 
 onMounted(() => {
@@ -368,14 +372,19 @@ const combinedMentions = computed<CombinedMention[]>(() => {
 });
 
 const selectedMentionIndex = ref(0);
+// 提及搜索的请求版本：只允许最新一次查询的结果写回，避免旧响应覆盖新输入。
+let mentionSearchVersion = 0;
 
 watch([showMentionMenu, currentSearchText], async ([show, val]) => {
   selectedMentionIndex.value = 0;
   if (show) {
+    const version = ++mentionSearchVersion;
     if (allCategories.value.length === 0) {
       try {
         const catRes = await listCategories();
-        allCategories.value = catRes.categories;
+        if (version === mentionSearchVersion) {
+          allCategories.value = catRes.categories;
+        }
       } catch (e) {
         console.error("Failed to fetch categories", e);
       }
@@ -388,12 +397,17 @@ watch([showMentionMenu, currentSearchText], async ([show, val]) => {
     params.append("limit", "10");
     try {
       const res = await listBookmarks(params);
+      if (version !== mentionSearchVersion) return;
       matchedBookmarks.value = res.bookmarks;
     } catch (e) {
       console.error("Failed to fetch bookmarks for mention", e);
-      matchedBookmarks.value = [];
+      if (version === mentionSearchVersion) {
+        matchedBookmarks.value = [];
+      }
     }
   } else {
+    // 菜单关闭时作废在途请求，防止关闭后又冒出旧结果。
+    mentionSearchVersion++;
     matchedBookmarks.value = [];
   }
 });
@@ -857,7 +871,7 @@ const previewImageUrl = ref<string | null>(null);
           >
             <img
               v-if="attachment.kind === 'image'"
-              :src="attachment.dataUrl"
+              :src="toSafeInlineImageSrc(attachment.dataUrl)"
               :alt="attachment.name"
               class="previewable-image"
               @click="previewImageUrl = attachment.dataUrl"
@@ -974,7 +988,7 @@ const previewImageUrl = ref<string | null>(null);
         <button class="preview-close-btn" @click="previewImageUrl = null">
           <X :size="24" />
         </button>
-        <img :src="previewImageUrl" alt="Preview" @click.stop />
+        <img :src="toSafeInlineImageSrc(previewImageUrl)" alt="Preview" @click.stop />
       </div>
     </transition>
   </teleport>

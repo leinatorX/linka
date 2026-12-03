@@ -167,6 +167,13 @@ export function addAssistantMessage(
   content: string,
   attachments: AssistantAttachment[] = []
 ) {
+  // 会话可能已被删除：这时不再写入消息，避免产生孤儿记录或外键报错中断整个流式响应。
+  const existingConversation = selectConversationById.get(conversationId, userId) as
+    AssistantConversationRecord | undefined;
+  if (!existingConversation) {
+    return null;
+  }
+
   const now = new Date().toISOString();
   const id = randomUUID();
   insertMessage.run(id, conversationId, role, encodeMessageContent(content, attachments), now);
@@ -193,14 +200,17 @@ export function buildConversationContext(userId: string, conversationId: string,
 
 export function deleteAssistantConversations(userId: string, ids: string[]) {
   const uniqueIds = [...new Set(ids.filter(Boolean))];
+  let deletedCount = 0;
   const transaction = db.transaction((conversationIds: string[]) => {
     for (const id of conversationIds) {
       if (deleteConversationRecord.run(id, userId).changes > 0) {
         deleteMessagesByConversationId.run(id);
+        deletedCount += 1;
       }
     }
   });
 
   transaction(uniqueIds);
-  return uniqueIds.length;
+  // 返回实际删除数量：请求里的 id 可能包含已不存在的会话。
+  return deletedCount;
 }

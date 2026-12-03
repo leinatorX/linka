@@ -18,6 +18,8 @@ export interface AssistantToolContext {
   userId: string;
   activeCategory?: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
+  /** 会话 ID：待确认的破坏性操作按“用户 + 会话”绑定，避免跨会话误确认。 */
+  conversationId?: string;
 }
 
 function ownerId(context?: AssistantToolContext) {
@@ -34,7 +36,75 @@ function asBoolean(value: unknown) {
 }
 
 function hasConfirmation(message: string) {
+  // 否定表述不算确认："不要确认删除这个书签"里同样含"确认删除"，必须先排除。
+  if (/(不要|不必|不用|别|暂时不|先不|取消|无需)/.test(message)) {
+    return false;
+  }
   return /确认删除|确认执行|确认操作|确定删除|请删除/.test(message);
+}
+
+interface PendingConfirmation {
+  tool: string;
+  /** 目标签名：同一工具但目标不同也算不匹配。 */
+  signature: string;
+  expiresAt: number;
+}
+
+const pendingConfirmations = new Map<string, PendingConfirmation>();
+const PENDING_CONFIRMATION_TTL_MS = 5 * 60 * 1000;
+
+function confirmationKey(context?: AssistantToolContext) {
+  return `${context?.userId ?? ""}:${context?.conversationId ?? ""}`;
+}
+
+function cleanPendingConfirmations() {
+  const now = Date.now();
+  for (const [key, record] of pendingConfirmations.entries()) {
+    if (record.expiresAt <= now) {
+      pendingConfirmations.delete(key);
+    }
+  }
+}
+
+/** 登记一次待确认的破坏性操作，绑定到当前用户与会话。 */
+function rememberPendingConfirmation(context: AssistantToolContext | undefined, tool: string, signature: string) {
+  cleanPendingConfirmations();
+  pendingConfirmations.set(confirmationKey(context), {
+    tool,
+    signature,
+    expiresAt: Date.now() + PENDING_CONFIRMATION_TTL_MS
+  });
+}
+
+/**
+ * 判断本次确认是否有效。
+ *
+ * 只有当用户此前收到过针对“同一工具 + 同一目标”的确认请求，
+ * 并在有效期内再次回复确认时才放行。
+ * 仅仅在消息里出现“确认”两个字不足以触发删除或批量修改。
+ */
+function isConfirmed(
+  plan: AssistantToolPlan,
+  signature: string,
+  message: string,
+  context?: AssistantToolContext
+): boolean {
+  if (!hasConfirmation(message)) {
+    return false;
+  }
+
+  cleanPendingConfirmations();
+  const key = confirmationKey(context);
+  const pending = pendingConfirmations.get(key);
+  if (!pending) {
+    return false;
+  }
+  if (pending.tool !== plan.tool || pending.signature !== signature) {
+    return false;
+  }
+  // 一次性使用：同一条确认不能重复放行后续操作。
+  pendingConfirmations.delete(key);
+  return true;
 }
 
 function isRealCategoryName(value: string) {
@@ -348,7 +418,12 @@ export async function executeAssistantToolPlan(
 
   const args = plan.arguments ?? {};
 
-  if (plan.requiresConfirmation && !hasConfirmation(message)) {
+  // 通用确认只按工具粒度绑定：模型二次规划时参数可能微调，
+  // 若按参数严格比对会反复要求确认，用户永远无法完成操作。
+  // 删除、批量移动这类破坏性操作另行按"目标 ID"严格绑定。
+  const planSignature = `tool:${plan.tool}`;
+  if (plan.requiresConfirmation && !isConfirmed(plan, planSignature, message, context)) {
+    rememberPendingConfirmation(context, plan.tool, planSignature);
     return {
       type: "confirmation_request",
       message: `这个操作可能会修改或删除数据。我理解的操作是：${plan.reason || plan.tool}。需确认以防误删。`,
@@ -458,7 +533,9 @@ export async function executeAssistantToolPlan(
       return { type: "message", message: "没有找到要删除的分类。" };
     }
 
-    if (!hasConfirmation(message)) {
+    const categorySignature = `category:${target.id}`;
+    if (!isConfirmed(plan, categorySignature, message, context)) {
+      rememberPendingConfirmation(context, plan.tool, categorySignature);
       return {
         type: "message",
         message: `删除分类「${target.name}」会把相关书签归入“未分类”。请明确回复“确认删除分类 ${target.name}”。`
@@ -483,7 +560,9 @@ export async function executeAssistantToolPlan(
     if (!targets.length) {
       return { type: "message", message: "没有找到要移动的书签。" };
     }
-    if (!hasConfirmation(message) && targets.length > 1) {
+    const moveSignature = `move:${targets.map((item) => item.id).join(",")}->${category}`;
+    if (targets.length > 1 && !isConfirmed(plan, moveSignature, message, context)) {
+      rememberPendingConfirmation(context, plan.tool, moveSignature);
       return {
         type: "confirmation_request",
         message: `这会修改 ${targets.length} 条书签的分类。请确认执行。`,
@@ -561,7 +640,9 @@ export async function executeAssistantToolPlan(
         results: targets
       };
     }
-    if (!hasConfirmation(message)) {
+    const deleteSignature = `bookmark:${targets[0].id}`;
+    if (!isConfirmed(plan, deleteSignature, message, context)) {
+      rememberPendingConfirmation(context, plan.tool, deleteSignature);
       return { type: "message", message: `请明确回复“确认删除 ${targets[0].title}”，我再删除这条书签。` };
     }
 

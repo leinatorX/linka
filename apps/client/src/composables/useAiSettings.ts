@@ -73,6 +73,8 @@ export function useAiSettings(options: UseAiSettingsOptions) {
   const testingModelId = ref<string | null>(null);
   const modelTestResults = ref<Record<string, ModelTestResult>>({});
   const lastSavedTime = ref(localStorage.getItem("ai_last_saved") || "暂无保存记录");
+  // 揭示密钥的请求版本：退出登录或重新登录后递增，迟到的响应不再把明文密钥写回。
+  let revealVersion = 0;
 
   const activeAiProvider = computed(() =>
     editingProviderId.value
@@ -105,15 +107,28 @@ export function useAiSettings(options: UseAiSettingsOptions) {
     }
 
     revealingApiKeyProviderIds.value.add(providerId);
+    const version = revealVersion;
     try {
       const res = await revealApiKey(providerId);
+      // 期间可能已退出登录：此时丢弃结果，避免明文密钥在登出后重新出现在内存里。
+      if (version !== revealVersion) return;
       revealedApiKeys.value[providerId] = res.apiKey;
     } catch (error) {
+      if (version !== revealVersion) return;
       revealedApiKeyProviderIds.value.delete(providerId);
       options.showToast("无法获取接口密钥：" + (error instanceof Error ? error.message : String(error)), "error");
     } finally {
       revealingApiKeyProviderIds.value.delete(providerId);
     }
+  }
+
+  /** 退出登录或登录失效时清理已揭示的密钥，并作废在途的揭示请求。 */
+  function resetAiSettingsSession() {
+    revealVersion++;
+    revealedApiKeys.value = {};
+    revealedApiKeyProviderIds.value = new Set();
+    revealingApiKeyProviderIds.value = new Set();
+    showApiKey.value = false;
   }
 
   function copyApiKeyValue(provider: AiProviderConfig) {
@@ -449,6 +464,7 @@ export function useAiSettings(options: UseAiSettingsOptions) {
     revealedApiKeyProviderIds,
     revealedApiKeys,
     revealingApiKeyProviderIds,
+    resetAiSettingsSession,
     testStatus,
     testMessage,
     showDeleteConfirmModal,

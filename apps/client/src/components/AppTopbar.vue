@@ -7,6 +7,7 @@ import AgentRulesIcon from "./common/AgentRulesIcon.vue";
 import type { AuthUser, Category } from "../types";
 import type { ThemeMode } from "../composables/useTheme";
 import { getWeatherSettings, getCurrentWeather } from "../api";
+import { toSafeImageSrc } from "../utils/safeUrl";
 
 const route = useRoute();
 
@@ -170,7 +171,7 @@ function handleFilterWheel(event: WheelEvent) {
             <div v-if="weather" class="weather-divider"></div>
           </template>
           <template v-if="weather">
-            <img :src="weather.condition.icon" :title="weather.condition.text" alt="weather" />
+            <img :src="toSafeImageSrc(weather.condition.icon)" :title="weather.condition.text" alt="weather" />
             <span :title="weather.condition.text">{{ weather.temp_c }}°C</span>
           </template>
         </div>
@@ -218,7 +219,7 @@ function handleFilterWheel(event: WheelEvent) {
           aria-label="打开设置"
           @click="$emit('openSettings')"
         >
-          <img v-if="currentUser.avatarUrl" :src="currentUser.avatarUrl" alt="" />
+          <img v-if="toSafeImageSrc(currentUser.avatarUrl)" :src="toSafeImageSrc(currentUser.avatarUrl)" alt="" />
           <span v-else>{{ currentUser.username.slice(0, 1).toUpperCase() }}</span>
         </button>
       </div>

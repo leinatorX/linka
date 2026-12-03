@@ -217,7 +217,7 @@ export async function aiRateLimitGuard(request: FastifyRequest, reply: FastifyRe
 
   const session = getSessionFromRequest(request);
   if (!session) {
-    await reply.code(401).send({ message: "请先登录" });
+    await reply.code(401).send({ message: "请先登录", code: "UNAUTHENTICATED" });
     return;
   }
 
@@ -228,7 +228,25 @@ export async function aiRateLimitGuard(request: FastifyRequest, reply: FastifyRe
   }
 }
 
+/**
+ * hijack 之后 Fastify 不会再自动写出响应头，CORS 等插件已设置的头部会丢失。
+ * 所有 SSE 路由统一通过这里写响应头，顺带把这些头部一并带上。
+ */
+export function writeSseHead(reply: FastifyReply) {
+  reply.raw.writeHead(200, {
+    ...(reply.getHeaders() as Record<string, number | string | string[]>),
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no"
+  });
+}
+
 export function writeSse(raw: FastifyReply["raw"], event: string, data: unknown) {
+  // 客户端已断开或响应已结束时不再写入：向已销毁的流写数据会触发未处理的 error 事件。
+  if (raw.writableEnded || raw.destroyed) {
+    return;
+  }
   raw.write(`event: ${event}\n`);
   raw.write(`data: ${JSON.stringify(data)}\n\n`);
 }

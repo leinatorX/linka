@@ -15,31 +15,152 @@ import type {
   VaultItemSummary
 } from "./types";
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
+/** 携带 HTTP 状态与业务错误码的请求异常，便于调用方区分登录失效、保险箱锁定等情形。 */
+export class HttpError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = "HttpError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** 会话失效时广播的事件名，由根组件监听后统一清理本地登录态。 */
+export const UNAUTHENTICATED_EVENT = "linka:unauthorized";
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+
+interface RequestOptions extends RequestInit {
+  /** 覆盖默认超时；服务端耗时较长的接口（如新建书签要抓取并分类）可单独放宽。 */
+  timeoutMs?: number;
+}
+
+async function request<T>(url: string, options?: RequestOptions): Promise<T> {
   const headers = new Headers(options?.headers);
   if (options?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
+  const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal: callerSignal, ...init } = options ?? {};
+  // 所有普通请求统一带超时，避免慢请求无限挂起（例如启动时的 /auth/me）。
+  const timeout = AbortSignal.timeout(timeoutMs);
   const response = await fetch(url, {
-    ...options,
-    headers
+    ...init,
+    headers,
+    signal: callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout
   });
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ message: "请求失败" }));
-    throw new Error(error.message ?? "请求失败");
+    // 登录态失效统一广播：由根组件清理本地状态并提示重新登录，各页面不必各自处理。
+    if (
+      response.status === 401 &&
+      error.code === "UNAUTHENTICATED" &&
+      !url.startsWith("/api/auth/") &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new CustomEvent(UNAUTHENTICATED_EVENT));
+    }
+    throw new HttpError(response.status, error.message ?? "请求失败", error.code);
+  }
+
+  if (response.status === 204) {
+    return undefined as unknown as Promise<T>;
   }
 
   return response.json() as Promise<T>;
+}
+
+interface SseEvent {
+  event: string;
+  data: string;
+}
+
+/** 解析一个 SSE 事件块：按规范支持 LF / CRLF / CR 三种换行，多行 data 用换行拼接。 */
+function parseSseBlock(rawBlock: string): SseEvent | null {
+  let event = "";
+  const dataLines: string[] = [];
+  for (const line of rawBlock.split(/\r\n|\r|\n/)) {
+    if (line.startsWith("event:")) {
+      event = line.slice(6).trim();
+    } else if (line.startsWith("data:")) {
+      dataLines.push(line.replace(/^data: ?/, ""));
+    }
+  }
+  if (!event || !dataLines.length) {
+    return null;
+  }
+  return { event, data: dataLines.join("\n") };
+}
+
+interface SseHandlers {
+  /** 返回 true 表示该事件是终止事件，读取随即结束。 */
+  onEvent: (event: string, data: any) => boolean;
+  /** 读取结束时回调；terminated 为假表示没有收到终止事件就断了（截断或网络中断）。 */
+  onEof: (terminated: boolean) => void;
+}
+
+/**
+ * 读取 SSE 响应体直到终止事件或 EOF。
+ * 结束后始终释放 reader，避免连接与内存悬挂。
+ */
+async function readSseStream(response: Response, handlers: SseHandlers) {
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let terminated = false;
+
+  const dispatch = (rawBlock: string) => {
+    const parsed = parseSseBlock(rawBlock);
+    if (!parsed) return false;
+    let data: any;
+    try {
+      data = JSON.parse(parsed.data);
+    } catch {
+      return false;
+    }
+    return handlers.onEvent(parsed.event, data);
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split(/\r\n\r\n|\n\n|\r\r/);
+      buffer = blocks.pop() ?? "";
+      for (const block of blocks) {
+        if (dispatch(block)) {
+          terminated = true;
+          return;
+        }
+      }
+    }
+    if (buffer.trim() && dispatch(buffer)) {
+      terminated = true;
+      return;
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // 连接已断开时取消会抛错，忽略即可。
+    }
+    reader.releaseLock();
+  }
+
+  handlers.onEof(terminated);
 }
 
 export function listBookmarks(params: URLSearchParams): Promise<{ bookmarks: Bookmark[] }> {
   return request(`/api/bookmarks?${params.toString()}`);
 }
 
-export function getAuthStatus(): Promise<{ authenticated: boolean; user: AuthUser | null }> {
-  return request("/api/auth/me");
+export function getAuthStatus(signal?: AbortSignal): Promise<{ authenticated: boolean; user: AuthUser | null }> {
+  return request("/api/auth/me", { signal });
 }
 
 export function loginUser(payload: {
@@ -86,6 +207,8 @@ export function createBookmark(payload: {
   source?: string;
 }): Promise<{ status: string; bookmark: Bookmark }> {
   return request("/api/bookmarks", {
+    // 服务端要抓取网页并调用模型分类，耗时明显长于普通接口，单独放宽超时。
+    timeoutMs: 120_000,
     method: "POST",
     body: JSON.stringify(payload)
   });
@@ -221,70 +344,35 @@ export async function streamAssistantMessage(
 
   if (!response.ok || !response.body) {
     const error = await response.json().catch(() => ({ message: "助手暂时不可用" }));
-    throw new Error(error.message ?? "助手暂时不可用");
+    throw new HttpError(response.status, error.message ?? "助手暂时不可用", error.code);
   }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  function consumeEvent(rawEvent: string) {
-    const eventName = rawEvent
-      .split("\n")
-      .find((line) => line.startsWith("event:"))
-      ?.slice(6)
-      .trim();
-    const dataText = rawEvent
-      .split("\n")
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice(5).trim())
-      .join("\n");
-
-    if (!eventName || !dataText) {
-      return;
-    }
-
-    const data = JSON.parse(dataText);
-
-    if (eventName === "meta") {
-      handlers.onMeta?.(data);
-    } else if (eventName === "status") {
-      handlers.onStatus?.(data);
-    } else if (eventName === "reasoning") {
-      handlers.onReasoning?.(data);
-    } else if (eventName === "delta") {
-      handlers.onDelta?.(data);
-    } else if (eventName === "done") {
-      handlers.onDone?.(data);
-      return true;
-    } else if (eventName === "error") {
-      handlers.onError?.(data.message ?? "助手暂时不可用");
-      return true;
-    }
-
-    return false;
-  }
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-
-    buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split("\n\n");
-    buffer = events.pop() ?? "";
-
-    for (const event of events) {
-      if (consumeEvent(event)) {
-        return;
+  await readSseStream(response, {
+    onEvent(eventName, data) {
+      if (eventName === "meta") {
+        handlers.onMeta?.(data);
+      } else if (eventName === "status") {
+        handlers.onStatus?.(data);
+      } else if (eventName === "reasoning") {
+        handlers.onReasoning?.(data);
+      } else if (eventName === "delta") {
+        handlers.onDelta?.(data);
+      } else if (eventName === "done") {
+        handlers.onDone?.(data);
+        return true;
+      } else if (eventName === "error") {
+        handlers.onError?.(data.message ?? "助手暂时不可用");
+        return true;
+      }
+      return false;
+    },
+    onEof(terminated) {
+      // 没有收到 done/error 就断开：按中断处理，不能把半截输出当成完整回复。
+      if (!terminated) {
+        handlers.onError?.("连接已中断，回复可能不完整，请重试。");
       }
     }
-  }
-
-  if (buffer.trim()) {
-    consumeEvent(buffer);
-  }
+  });
 }
 
 export function getAiSettings(): Promise<{ settings: AiSettings }> {
@@ -380,55 +468,30 @@ export async function streamGenericChatMessage(
 
   if (!response.ok || !response.body) {
     const error = await response.json().catch(() => ({ message: "Request failed" }));
-    throw new Error(error.message ?? "Request failed");
+    throw new HttpError(response.status, error.message ?? "Request failed", error.code);
   }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  function consumeEvent(rawEvent: string) {
-    const eventName = rawEvent
-      .split("\n")
-      .find((line) => line.startsWith("event:"))
-      ?.slice(6)
-      .trim();
-    const dataLine = rawEvent.split("\n").find((line) => line.startsWith("data:"));
-    if (!dataLine) return;
-
-    try {
-      const data = JSON.parse(dataLine.slice(5).trim());
+  await readSseStream(response, {
+    onEvent(eventName, data) {
       if (eventName === "reasoning") {
         handlers.onReasoning?.(data);
       } else if (eventName === "delta") {
         handlers.onDelta?.(data);
       } else if (eventName === "error") {
         handlers.onError?.(data.message);
+        return true;
       } else if (eventName === "done") {
         handlers.onDone?.();
+        return true;
       }
-    } catch {
-      // ignore
-    }
-  }
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split("\n\n");
-      buffer = parts.pop() ?? "";
-
-      for (const part of parts) {
-        if (part.trim()) consumeEvent(part);
+      return false;
+    },
+    onEof(terminated) {
+      if (!terminated) {
+        handlers.onError?.("连接已中断，请重试。");
       }
     }
-  } catch (error: any) {
-    if (error.name === "AbortError") throw error;
-    handlers.onError?.(error.message);
-  }
+  });
 }
 
 export function getVaultStatus(vaultToken?: string): Promise<{ isInitialized: boolean; isUnlocked: boolean }> {
@@ -441,12 +504,17 @@ export interface VaultSetupMaterial {
   salt: string;
   verifier: string;
   wrappedDataKey: { encryptedPayload: string; iv: string; authTag: string };
+  /** 由主密码确定性派生的解锁证明；服务端只保存它的摘要。 */
+  proof: string;
 }
 
 export interface VaultStatus {
   isInitialized: boolean;
   isUnlocked: boolean;
+  /** 旧保险箱尚未登记服务端校验值：首次解锁需要同时输入登录密码完成登记。 */
+  needsProofRegistration?: boolean;
   salt?: string;
+  /** 仅在需要登记时下发，供浏览器本地核对主密码。 */
   verifier?: string;
   wrappedDataKey?: VaultSetupMaterial["wrappedDataKey"];
 }
@@ -464,10 +532,14 @@ export function setupVault(material: VaultSetupMaterial): Promise<{ vaultToken: 
   });
 }
 
-export function unlockVault(): Promise<{ vaultToken: string }> {
+/**
+ * 用主密码证明解锁。旧保险箱首次登记时需附带登录密码完成再认证。
+ * 服务端在需要登录密码时返回 409 + VAULT_REAUTH_REQUIRED。
+ */
+export function unlockVault(payload: { proof: string; loginPassword?: string }): Promise<{ vaultToken: string }> {
   return request("/api/vault/unlock", {
     method: "POST",
-    body: JSON.stringify({})
+    body: JSON.stringify(payload)
   });
 }
 

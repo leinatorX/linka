@@ -69,16 +69,43 @@ const upsertSetting = db.prepare(`
 
 const DEFAULT_OPENAI_MODEL = config.openaiModel || "gpt-4.1-mini";
 
+/**
+ * OPENAI_* 环境变量描述的是一个 OpenAI 兼容端点，密钥只能发给它自己声明的地址。
+ * 旧逻辑把 OPENAI_API_KEY 塞进 DeepSeek 预设，会让密钥随默认 baseUrl 发往第三方。
+ */
+const envSeededProvider: AiProviderConfig | null = config.openaiApiKey
+  ? {
+      id: "openai-env",
+      name: "OpenAI",
+      apiFormat: "openai",
+      baseUrl: config.openaiBaseUrl,
+      apiKey: config.openaiApiKey,
+      enabled: true,
+      temperature: 0.2,
+      activeModelId: DEFAULT_OPENAI_MODEL,
+      models: [
+        {
+          id: DEFAULT_OPENAI_MODEL,
+          name: DEFAULT_OPENAI_MODEL,
+          maxTokens: 8192,
+          enabled: true,
+          supportsVision: inferVisionSupport(DEFAULT_OPENAI_MODEL)
+        }
+      ]
+    }
+  : null;
+
 const DEFAULT_AI_SETTINGS: AiSettings = {
   aiLanguage: "简体中文",
-  activeProviderId: "deepseek",
+  activeProviderId: envSeededProvider?.id ?? "deepseek",
   providers: [
+    ...(envSeededProvider ? [envSeededProvider] : []),
     {
       id: "deepseek",
       name: "DeepSeek",
       apiFormat: "openai",
       baseUrl: "https://api.deepseek.com",
-      apiKey: config.openaiApiKey,
+      apiKey: "",
       enabled: true,
       temperature: 0.2,
       activeModelId: "deepseek-chat",
@@ -182,15 +209,18 @@ function normalizeProvider(value: AiProviderConfigInput, fallback?: AiProviderCo
   const activeModelId = activeModelExists
     ? String(value.activeModelId)
     : (models.find((model) => model.enabled)?.id ?? models[0].id);
+  const baseUrl = String(value.baseUrl || fallback?.baseUrl || fallbackBaseUrl)
+    .trim()
+    .replace(/\/$/, "");
+  // 默认配置里的密钥同样只在端点未变时作为兜底，防止复用默认 id 却换了地址。
+  const fallbackApiKey = isSameEndpoint({ baseUrl, apiFormat }, fallback) ? (fallback?.apiKey ?? "") : "";
 
   return {
     id: normalizeId(value.id, fallback?.id ?? randomUUID()),
     name: String(value.name || fallback?.name || fallbackName).trim(),
     apiFormat,
-    baseUrl: String(value.baseUrl || fallback?.baseUrl || fallbackBaseUrl)
-      .trim()
-      .replace(/\/$/, ""),
-    apiKey: String(value.apiKey ?? fallback?.apiKey ?? "").trim(),
+    baseUrl,
+    apiKey: String(value.apiKey ?? fallbackApiKey).trim(),
     enabled: normalizeBoolean(value.enabled, fallback?.enabled ?? true),
     temperature: normalizeNumber(value.temperature, fallback?.temperature ?? 0.2, 0, 2),
     activeModelId,
@@ -262,6 +292,30 @@ function maskApiKey(apiKey: string) {
   return `${apiKey.slice(0, 4)}...${apiKey.slice(-4)}`;
 }
 
+/** 归一化端点：协议 + 小写主机 + 去掉尾部斜杠的路径，用于判断密钥是否仍发往同一目标。 */
+function normalizeEndpoint(baseUrl: string) {
+  const text = String(baseUrl ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  try {
+    const parsed = new URL(text);
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return text.toLowerCase();
+  }
+}
+
+/** 密钥与端点绑定：协议或地址任一变化都视为换了服务商，旧密钥不得继续沿用。 */
+export function isSameEndpoint(
+  provider: { baseUrl: string; apiFormat: AiApiFormat },
+  other: { baseUrl: string; apiFormat: AiApiFormat } | undefined
+) {
+  if (!other) return false;
+  return (
+    provider.apiFormat === other.apiFormat && normalizeEndpoint(provider.baseUrl) === normalizeEndpoint(other.baseUrl)
+  );
+}
+
 function mergeApiKeys(next: AiSettings, current: AiSettings): AiSettings {
   const currentProviders = new Map(current.providers.map((provider) => [provider.id, provider]));
 
@@ -270,9 +324,13 @@ function mergeApiKeys(next: AiSettings, current: AiSettings): AiSettings {
     activeProviderId: next.activeProviderId,
     providers: next.providers.map((provider) => {
       const currentProvider = currentProviders.get(provider.id);
+      // 前端提交时省略密钥表示"不修改"。但只有端点没变才能沿用旧密钥，
+      // 否则"改 baseUrl、不填 Key"会把已保存的密钥发往新的服务器。
       return {
         ...provider,
-        apiKey: provider.apiKey || currentProvider?.apiKey || ""
+        apiKey:
+          provider.apiKey ||
+          (currentProvider && isSameEndpoint(provider, currentProvider) ? currentProvider.apiKey : "")
       };
     })
   };
@@ -306,6 +364,11 @@ export function getPublicAiSettings(): PublicAiSettings {
       apiKeyPreview: maskApiKey(provider.apiKey)
     }))
   };
+}
+
+/** 按 ID 读取已保存的供应商配置（含明文密钥），仅供服务端内部判断密钥能否沿用。 */
+export function getStoredProvider(providerId: string): AiProviderConfig | undefined {
+  return getAiSettings().providers.find((provider) => provider.id === providerId);
 }
 
 export function saveAiSettings(value: AiSettingsInput): PublicAiSettings {

@@ -112,6 +112,9 @@ fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
 
 export const db = new Database(config.dbPath);
 db.pragma("journal_mode = WAL");
+// better-sqlite3 的构建默认开启外键，这里显式声明，避免依赖编译期默认值：
+// 书签删除级联清理向量、会话删除级联清理消息都依赖它。
+db.pragma("foreign_keys = ON");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS bookmarks (
@@ -260,45 +263,113 @@ if (!bookmarkColumnNames.has("user_id")) {
   db.exec("ALTER TABLE bookmarks ADD COLUMN user_id TEXT NOT NULL DEFAULT ''");
 }
 
-const bookmarkIndexes = db.prepare("PRAGMA index_list(bookmarks)").all() as Array<{ name: string; unique: number }>;
+const BOOKMARKS_TABLE_SQL = `
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL,
+  normalized_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  domain TEXT NOT NULL DEFAULT '',
+  favicon_url TEXT NOT NULL DEFAULT '',
+  cover_image_url TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '未分类',
+  pinned INTEGER NOT NULL DEFAULT 0,
+  show_on_home INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'web',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+`;
+
+function countRows(table: "bookmarks" | "bookmarks_owner_scope") {
+  const row = db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as { count: number };
+  return row.count;
+}
+
+/**
+ * 用临时表替换书签主表。
+ *
+ * 必须按 SQLite 官方表重建流程执行：
+ * 1) 外键只能在事务外关闭——开着外键时 DROP TABLE 会级联删光 bookmark_vectors；
+ * 2) 交换过程放在事务内，中断自动回滚，不会留下"旧表已删、新表未改名"的半成品；
+ * 3) 提交前做外键检查，不通过就整体回滚。
+ */
+function swapBookmarksTable(copyFromBookmarks: boolean) {
+  db.pragma("foreign_keys = OFF");
+  try {
+    db.transaction(() => {
+      if (copyFromBookmarks) {
+        db.exec(`CREATE TABLE bookmarks_owner_scope (${BOOKMARKS_TABLE_SQL});`);
+        db.exec(`
+          INSERT INTO bookmarks_owner_scope (
+            id, user_id, url, normalized_url, title, description, summary, domain, favicon_url,
+            cover_image_url, category, pinned, show_on_home, archived, source, created_at, updated_at
+          )
+          SELECT id, user_id, url, normalized_url, title, description, summary, domain, favicon_url,
+            cover_image_url, category, pinned, show_on_home, archived, source, created_at, updated_at
+          FROM bookmarks;
+        `);
+      }
+      db.exec("DROP TABLE bookmarks;");
+      db.exec("ALTER TABLE bookmarks_owner_scope RENAME TO bookmarks;");
+      const violations = db.prepare("PRAGMA foreign_key_check").all();
+      if (violations.length > 0) {
+        throw new Error(`书签表重建后外键检查未通过（${violations.length} 处），已回滚`);
+      }
+    })();
+  } finally {
+    db.pragma("foreign_keys = ON");
+  }
+}
+
+/**
+ * 旧版本把 normalized_url 做成全表唯一，第二个账号无法收藏同一个链接。
+ 重建为"用户 + URL"唯一。
+ *
+ * 优先处理方式：若唯一性来自独立的 CREATE UNIQUE INDEX，直接删掉该索引即可，不碰表数据。
+ 只有唯一性来自表级 UNIQUE 约束时才需要重建表。
+ */
+const bookmarkIndexes = db.prepare("PRAGMA index_list(bookmarks)").all() as Array<{
+  name: string;
+  unique: number;
+  origin: string;
+}>;
 const globalUrlUnique = bookmarkIndexes.find((index) => {
   if (!index.unique || index.name === "idx_bookmarks_user_normalized_url") return false;
-  const columns = db.prepare(`PRAGMA index_info(${index.name})`).all() as Array<{ name: string }>;
+  // 索引名来自数据库元数据，用表值函数绑定参数，避免特殊字符导致语句无法解析。
+  const columns = db.prepare("SELECT name FROM pragma_index_info(?)").all(index.name) as Array<{ name: string }>;
   return columns.length === 1 && columns[0]?.name === "normalized_url";
 });
-if (globalUrlUnique) {
-  // 旧库把规范化 URL 做成全表唯一，第二个账号无法收藏同一个链接。重建为“用户 + URL”唯一。
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS bookmarks_owner_scope (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL DEFAULT '',
-      url TEXT NOT NULL,
-      normalized_url TEXT NOT NULL,
-      title TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      summary TEXT NOT NULL DEFAULT '',
-      domain TEXT NOT NULL DEFAULT '',
-      favicon_url TEXT NOT NULL DEFAULT '',
-      cover_image_url TEXT NOT NULL DEFAULT '',
-      category TEXT NOT NULL DEFAULT '未分类',
-      pinned INTEGER NOT NULL DEFAULT 0,
-      show_on_home INTEGER NOT NULL DEFAULT 0,
-      archived INTEGER NOT NULL DEFAULT 0,
-      source TEXT NOT NULL DEFAULT 'web',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    INSERT INTO bookmarks_owner_scope (
-      id, user_id, url, normalized_url, title, description, summary, domain, favicon_url,
-      cover_image_url, category, pinned, show_on_home, archived, source, created_at, updated_at
-    )
-    SELECT id, user_id, url, normalized_url, title, description, summary, domain, favicon_url,
-      cover_image_url, category, pinned, show_on_home, archived, source, created_at, updated_at
-    FROM bookmarks;
-    DROP TABLE bookmarks;
-    ALTER TABLE bookmarks_owner_scope RENAME TO bookmarks;
-  `);
+
+// 旧版迁移没有事务保护：若上次启动中断在 DROP TABLE 之后，会残留 bookmarks_owner_scope，
+// 而 bookmarks 在本次启动时已被 CREATE TABLE IF NOT EXISTS 重建成空表。此时用临时表恢复数据。
+const leftoverOwnerScope = db
+  .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bookmarks_owner_scope'")
+  .get();
+if (leftoverOwnerScope && countRows("bookmarks") === 0 && countRows("bookmarks_owner_scope") > 0) {
+  // 临时表里就是上次中断前复制出来的数据，直接换表即可。
+  swapBookmarksTable(false);
+} else if (leftoverOwnerScope) {
+  // 主表仍有数据说明中断发生在 DROP 之前，临时表只是半成品，直接丢弃。
+  db.exec("DROP TABLE bookmarks_owner_scope");
 }
+
+if (globalUrlUnique) {
+  if (globalUrlUnique.origin === "c") {
+    // origin = c 表示由 CREATE INDEX 创建，可以直接删除再建新的组合唯一索引。
+    db.exec(`DROP INDEX "${globalUrlUnique.name.replace(/"/g, '""')}"`);
+  } else {
+    // 表级 UNIQUE 约束无法单独删除，只能重建表。按 SQLite 官方流程执行：
+    // 关闭外键是关键，否则 DROP TABLE 会级联删光 bookmark_vectors。
+    swapBookmarksTable(true);
+  }
+}
+// 重建或恢复表后，建表阶段创建的索引会随旧表一起消失，这里统一补齐（IF NOT EXISTS 保证幂等）。
+db.exec("CREATE INDEX IF NOT EXISTS idx_bookmarks_created_at ON bookmarks(created_at)");
+db.exec("CREATE INDEX IF NOT EXISTS idx_bookmarks_category ON bookmarks(category)");
+db.exec("CREATE INDEX IF NOT EXISTS idx_bookmarks_archived ON bookmarks(archived)");
 db.exec("CREATE INDEX IF NOT EXISTS idx_bookmarks_show_on_home ON bookmarks(show_on_home)");
 db.exec("CREATE INDEX IF NOT EXISTS idx_bookmarks_user_id ON bookmarks(user_id)");
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_bookmarks_user_normalized_url ON bookmarks(user_id, normalized_url)");

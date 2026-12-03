@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { toSafeImageSrc } from "../../utils/safeUrl";
 
 const props = withDefaults(
   defineProps<{
@@ -22,7 +23,7 @@ watch(
   }
 );
 
-const showImage = computed(() => Boolean(props.iconUrl && !imageFailed.value));
+const showImage = computed(() => Boolean(toSafeImageSrc(props.iconUrl) && !imageFailed.value));
 
 /**
  * 基于服务名称计算简短字母/汉字徽章文本，提升无图标凭据在长列表中的辨识度
@@ -53,7 +54,7 @@ const toneClass = computed(() => {
 
 <template>
   <span class="vault-service-badge" :class="[`size-${size}`, toneClass]">
-    <img v-if="showImage" :src="iconUrl" alt="" @error="imageFailed = true" />
+    <img v-if="showImage" :src="toSafeImageSrc(iconUrl)" alt="" @error="imageFailed = true" />
     <span v-else class="vault-service-monogram" aria-hidden="true">{{ monogram }}</span>
   </span>
 </template>

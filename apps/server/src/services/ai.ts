@@ -16,6 +16,19 @@ import {
 } from "./prompts.js";
 import { executeAssistantToolPlan, type AssistantToolResult } from "./assistantTools.js";
 
+/** 非流式请求的整体超时；流式请求的上限更宽，用于兜底上游长时间不吐字的情况。 */
+const AI_REQUEST_TIMEOUT_MS = 60_000;
+const AI_STREAM_TIMEOUT_MS = 180_000;
+
+/**
+ * 统一的 AI 上游请求入口：始终带超时，并合并调用方的取消信号
+ * （例如客户端断开 SSE 连接），避免上游请求在无人消费时继续占用连接与额度。
+ */
+function aiFetch(url: string, init: RequestInit, signal?: AbortSignal, timeoutMs = AI_REQUEST_TIMEOUT_MS) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return fetch(url, { ...init, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+}
+
 export interface AiClassification {
   title: string;
   summary: string;
@@ -463,7 +476,7 @@ async function requestOpenAi(active: ActiveAiConfig, messages: ChatMessage[], js
     body.response_format = { type: "json_object" };
   }
 
-  const response = await fetch(`${active.provider.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+  const response = await aiFetch(`${active.provider.baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${active.provider.apiKey}`,
@@ -484,7 +497,8 @@ async function* streamOpenAi(
   active: ActiveAiConfig,
   messages: ChatMessage[],
   effort?: ReasoningEffort,
-  tools?: unknown[]
+  tools?: unknown[],
+  signal?: AbortSignal
 ) {
   const body: Record<string, unknown> = {
     model: active.model.name,
@@ -499,14 +513,19 @@ async function* streamOpenAi(
   }
   applyOpenAiCompatibleReasoning(body, active, effort);
 
-  const response = await fetch(`${active.provider.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${active.provider.apiKey}`,
-      "content-type": "application/json"
+  const response = await aiFetch(
+    `${active.provider.baseUrl.replace(/\/$/, "")}/chat/completions`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${active.provider.apiKey}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify(body)
     },
-    body: JSON.stringify(body)
-  });
+    signal,
+    AI_STREAM_TIMEOUT_MS
+  );
 
   if (!response.ok || !response.body) {
     throw new Error(`AI 服务返回 ${response.status}：${(await response.text().catch(() => "")).slice(0, 500)}`);
@@ -625,7 +644,7 @@ async function requestAnthropic(active: ActiveAiConfig, messages: ChatMessage[])
       content: message.content
     }));
 
-  const response = await fetch(`${active.provider.baseUrl.replace(/\/$/, "")}/v1/messages`, {
+  const response = await aiFetch(`${active.provider.baseUrl.replace(/\/$/, "")}/v1/messages`, {
     method: "POST",
     headers: {
       "anthropic-version": "2023-06-01",
@@ -653,7 +672,8 @@ async function* streamAnthropic(
   active: ActiveAiConfig,
   messages: ChatMessage[],
   effort?: ReasoningEffort,
-  tools?: unknown[]
+  tools?: unknown[],
+  signal?: AbortSignal
 ) {
   const system = messages
     .filter((message) => message.role === "system")
@@ -678,15 +698,20 @@ async function* streamAnthropic(
   }
   applyAnthropicCompatibleReasoning(body, active, effort);
 
-  const response = await fetch(`${active.provider.baseUrl.replace(/\/$/, "")}/v1/messages`, {
-    method: "POST",
-    headers: {
-      "anthropic-version": "2023-06-01",
-      "content-type": "application/json",
-      "x-api-key": active.provider.apiKey
+  const response = await aiFetch(
+    `${active.provider.baseUrl.replace(/\/$/, "")}/v1/messages`,
+    {
+      method: "POST",
+      headers: {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": active.provider.apiKey
+      },
+      body: JSON.stringify(body)
     },
-    body: JSON.stringify(body)
-  });
+    signal,
+    AI_STREAM_TIMEOUT_MS
+  );
 
   if (!response.ok || !response.body) {
     throw new Error(`AI 服务返回 ${response.status}：${(await response.text().catch(() => "")).slice(0, 500)}`);
@@ -857,6 +882,10 @@ export async function* streamAssistantReply(options: {
   tools?: unknown[];
   activeCategory?: string;
   userId?: string;
+  /** 会话 ID：待确认的破坏性操作按"用户 + 会话"绑定。 */
+  conversationId?: string;
+  /** 客户端断开时由路由层触发，用于中止上游请求。 */
+  signal?: AbortSignal;
 }) {
   const prompt = buildAssistantUserPrompt({
     message: options.message,
@@ -882,10 +911,14 @@ export async function* streamAssistantReply(options: {
   const maxSteps = 5;
 
   for (let step = 0; step < maxSteps; step++) {
+    if (options.signal?.aborted) {
+      return;
+    }
+
     const stream =
       active.provider.apiFormat === "anthropic"
-        ? streamAnthropic(active, messages, options.effort, options.tools)
-        : streamOpenAi(active, messages, options.effort, options.tools);
+        ? streamAnthropic(active, messages, options.effort, options.tools, options.signal)
+        : streamOpenAi(active, messages, options.effort, options.tools, options.signal);
 
     let hasToolCall = false;
     let assistantMessageContent = "";
@@ -918,7 +951,8 @@ export async function* streamAssistantReply(options: {
       const result = await executeAssistantToolPlan(toolCall, options.message, {
         userId: options.userId ?? "",
         activeCategory: options.activeCategory,
-        history: options.history
+        history: options.history,
+        conversationId: options.conversationId
       });
 
       if (result) {
@@ -1099,12 +1133,13 @@ export async function* streamGenericChat(options: {
   messages: ChatMessage[];
   model?: string;
   effort?: ReasoningEffort;
+  signal?: AbortSignal;
 }) {
   const active = getActiveAiConfig(options.model);
   if (active.provider.apiFormat === "anthropic") {
-    yield* streamAnthropic(active, options.messages, options.effort);
+    yield* streamAnthropic(active, options.messages, options.effort, undefined, options.signal);
     return;
   }
 
-  yield* streamOpenAi(active, options.messages, options.effort);
+  yield* streamOpenAi(active, options.messages, options.effort, undefined, options.signal);
 }

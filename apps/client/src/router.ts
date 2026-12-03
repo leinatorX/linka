@@ -41,7 +41,9 @@ function updateDocumentTitle(route: RouteLocationNormalized) {
     return;
   }
   if (route.name === "category" && typeof route.params.slug === "string" && route.params.slug) {
-    document.title = `${decodeURIComponent(route.params.slug)} | Linka`;
+    // Vue Router 已经解码过路由参数，这里不能再解码一次：
+    // 含非法百分号的深链会让 decodeURIComponent 直接抛错，页面标题更新整体失败。
+    document.title = `${route.params.slug} | Linka`;
     return;
   }
   document.title = "Linka";

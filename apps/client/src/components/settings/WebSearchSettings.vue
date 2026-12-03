@@ -11,6 +11,8 @@ const showSearchApiKey = ref(false);
 const searchEnabled = ref(false);
 const searchEngine = ref<"tavily" | "brave" | "searxng">("tavily");
 const searchApiKey = ref("");
+// 服务端不再回传明文密钥，只用这个标记表示"已配置"。
+const searchApiKeySet = ref(false);
 const searchBaseUrl = ref("");
 const searchMaxResults = ref(5);
 const isSaving = ref(false);
@@ -20,7 +22,8 @@ onMounted(async () => {
     const { settings } = await getSearchSettings();
     searchEnabled.value = settings.enabled;
     searchEngine.value = settings.engine || "tavily";
-    searchApiKey.value = settings.apiKey || "";
+    searchApiKeySet.value = Boolean(settings.apiKeySet);
+    searchApiKey.value = "";
     searchBaseUrl.value = settings.baseUrl || "";
     searchMaxResults.value = settings.maxResults || 5;
   } catch (error) {
@@ -45,22 +48,31 @@ async function handleSaveSearch() {
       baseUrl: searchBaseUrl.value,
       maxResults: searchMaxResults.value
     };
-    // Allow clearing the API key
+    // 留空表示保持已保存的密钥；只有输入了新值才随请求提交（提交空字符串会被服务端视为清除）。
     if (searchApiKey.value) {
       payload.apiKey = searchApiKey.value;
-    } else {
-      payload.apiKey = "";
     }
     const { settings } = await saveSearchSettings(payload);
     searchEnabled.value = settings.enabled;
     searchEngine.value = settings.engine || "tavily";
-    searchApiKey.value = settings.apiKey || "";
+    searchApiKeySet.value = Boolean(settings.apiKeySet);
+    searchApiKey.value = "";
     searchBaseUrl.value = settings.baseUrl || "";
     searchMaxResults.value = settings.maxResults || 5;
   } catch (error) {
     console.error("保存搜索设置失败:", error);
   } finally {
     isSaving.value = false;
+  }
+}
+
+async function clearSearchApiKey() {
+  try {
+    const { settings } = await saveSearchSettings({ apiKey: "" });
+    searchApiKeySet.value = Boolean(settings.apiKeySet);
+    searchApiKey.value = "";
+  } catch (error) {
+    console.error("清除搜索密钥失败:", error);
   }
 }
 </script>
@@ -133,13 +145,20 @@ async function handleSaveSearch() {
               <input
                 v-model="searchApiKey"
                 :type="showSearchApiKey ? 'text' : 'password'"
-                :placeholder="t('settings.general.searchApiKeyPlaceholder')"
+                :placeholder="
+                  searchApiKeySet
+                    ? t('settings.general.apiKeySetPlaceholder')
+                    : t('settings.general.searchApiKeyPlaceholder')
+                "
               />
               <button type="button" @click="showSearchApiKey = !showSearchApiKey">
                 <EyeOff v-if="showSearchApiKey" :size="16" />
                 <Eye v-else :size="16" />
               </button>
             </div>
+            <button v-if="searchApiKeySet" type="button" class="btn-text-danger" @click="clearSearchApiKey">
+              {{ t("settings.general.apiKeyClear") }}
+            </button>
           </div>
         </div>
 

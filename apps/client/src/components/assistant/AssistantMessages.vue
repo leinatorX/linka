@@ -4,6 +4,7 @@ import type { Directive } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AssistantUiMessage } from "../../composables/useAssistant";
 import { renderAssistantMarkdownToElement } from "../../utils/markdown";
+import { toSafeHttpUrl, toSafeInlineImageSrc } from "../../utils/safeUrl";
 import { parseRichTextSegments, type RichTextSegment } from "./assistantRichText";
 import type { SlashCommandItem } from "./AssistantPanel.vue";
 
@@ -99,12 +100,13 @@ function segments(text: string): RichTextSegment[] {
             class="attachment-chip readonly"
             :class="{ image: attachment.kind === 'image' }"
           >
+            <!-- 历史消息里的附件地址来自接口数据，只渲染内嵌位图或 http(s) 图片 -->
             <img
-              v-if="attachment.kind === 'image'"
-              :src="attachment.dataUrl"
+              v-if="attachment.kind === 'image' && toSafeInlineImageSrc(attachment.dataUrl)"
+              :src="toSafeInlineImageSrc(attachment.dataUrl)"
               :alt="attachment.name"
               class="previewable-image"
-              @click="emit('previewImage', attachment.dataUrl)"
+              @click="emit('previewImage', toSafeInlineImageSrc(attachment.dataUrl))"
             />
             <div v-else class="attachment-icon">
               <Video v-if="attachment.kind === 'video'" :size="16" /><FileText v-else :size="16" />
@@ -116,7 +118,12 @@ function segments(text: string): RichTextSegment[] {
           </div>
         </div>
         <div v-if="message.results?.length" class="result-list">
-          <a v-for="result in message.results" :key="result.id" :href="result.url" target="_blank" rel="noreferrer"
+          <a
+            v-for="result in message.results"
+            :key="result.id"
+            :href="toSafeHttpUrl(result.url)"
+            target="_blank"
+            rel="noopener noreferrer"
             >{{ result.title }}<span>{{ result.category }}</span></a
           >
         </div>

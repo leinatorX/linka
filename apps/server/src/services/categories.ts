@@ -94,20 +94,29 @@ export function updateCategory(id: string, name: string, userId: string) {
     return null;
   }
 
-  const current = (selectCategories.all(userId) as CategoryRecord[]).find((category) => category.id === id);
+  const categories = selectCategories.all(userId) as CategoryRecord[];
+  const current = categories.find((category) => category.id === id);
   if (!current || current.name === DEFAULT_CATEGORY) {
     return null;
   }
 
+  // 同名分类会让书签归类出现歧义：直接抛错，由路由层返回 409。
+  if (categories.some((category) => category.id !== id && category.name === normalizedName)) {
+    throw new Error("分类名称已存在");
+  }
+
   const now = new Date().toISOString();
-  updateCategoryRecord.run({
-    id,
-    user_id: userId,
-    name: normalizedName,
-    slug: slugify(normalizedName),
-    updated_at: now
-  });
-  reassignBookmarkCategory.run(normalizedName, current.name, userId);
+  // 改名与书签归类迁移必须同时成功或同时失败，避免出现"分类已改名但书签还挂在旧名字上"。
+  db.transaction(() => {
+    updateCategoryRecord.run({
+      id,
+      user_id: userId,
+      name: normalizedName,
+      slug: slugify(normalizedName),
+      updated_at: now
+    });
+    reassignBookmarkCategory.run(normalizedName, current.name, userId);
+  })();
 
   const updated = selectCategoryByName.get(normalizedName, userId) as CategoryRecord | undefined;
   return updated ? toCategory(updated) : null;
@@ -120,8 +129,11 @@ export function deleteCategory(id: string, userId: string) {
   }
 
   ensureCategory(DEFAULT_CATEGORY, userId);
-  reassignBookmarkCategory.run(DEFAULT_CATEGORY, current.name, userId);
-  return deleteCategoryRecord.run(id, userId).changes > 0;
+  // 书签归类与删除分类放在同一事务：任一步失败都不会留下指向已删分类的书签。
+  return db.transaction(() => {
+    reassignBookmarkCategory.run(DEFAULT_CATEGORY, current.name, userId);
+    return deleteCategoryRecord.run(id, userId).changes > 0;
+  })();
 }
 
 export function getCategoryNames(userId: string) {

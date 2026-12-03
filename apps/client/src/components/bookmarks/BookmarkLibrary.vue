@@ -4,6 +4,7 @@ import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../common/ConfirmDialog.vue";
 import type { Bookmark, Category } from "../../types";
+import { toSafeHttpUrl, toSafeImageSrc } from "../../utils/safeUrl";
 
 defineProps<{
   bookmarks: Bookmark[];
@@ -62,7 +63,7 @@ function handleCancelDelete() {
             >
               <img
                 v-if="bookmark.faviconUrl && !failedIconIds.has(bookmark.id)"
-                :src="bookmark.faviconUrl"
+                :src="toSafeImageSrc(bookmark.faviconUrl)"
                 alt=""
                 width="32"
                 height="32"
@@ -76,9 +77,9 @@ function handleCancelDelete() {
               <h2>
                 <!-- 使用语义化链接并借伪元素铺满卡片，兼顾整卡点击、键盘聚焦与右键新标签打开 -->
                 <a
-                  v-if="bookmark.url"
+                  v-if="toSafeHttpUrl(bookmark.url)"
                   class="bookmark-card-link"
-                  :href="bookmark.url"
+                  :href="toSafeHttpUrl(bookmark.url)"
                   target="_blank"
                   rel="noopener noreferrer"
                 >

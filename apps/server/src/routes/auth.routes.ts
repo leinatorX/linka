@@ -8,6 +8,7 @@ import {
   updateAvatar,
   updateCredentials
 } from "../services/auth.js";
+import { revokeVaultSessionsForSession, revokeVaultSessionsForUser } from "../services/vault.js";
 import * as shared from "./shared.js";
 
 export async function authRoutes(app: FastifyInstance) {
@@ -46,11 +47,15 @@ export async function authRoutes(app: FastifyInstance) {
       const clientIp = request.ip || "unknown";
       const accountKey = payload.data.username.trim().toLowerCase();
       const ipLimit = shared.loginIpLimiter.check(clientIp);
+      if (!ipLimit.allowed) {
+        reply.header("Retry-After", String(ipLimit.retryAfterSeconds));
+        return reply.code(429).send({ message: `登录尝试过于频繁，请 ${ipLimit.retryAfterSeconds} 秒后再试。` });
+      }
+      // IP 已超限时不再为新账号名分配计数桶，避免被拒绝的来源仍能批量制造键。
       const accountLimit = shared.loginAccountLimiter.check(accountKey);
-      if (!ipLimit.allowed || !accountLimit.allowed) {
-        const retryAfter = Math.max(ipLimit.retryAfterSeconds, accountLimit.retryAfterSeconds);
-        reply.header("Retry-After", String(retryAfter));
-        return reply.code(429).send({ message: `登录尝试过于频繁，请 ${retryAfter} 秒后再试。` });
+      if (!accountLimit.allowed) {
+        reply.header("Retry-After", String(accountLimit.retryAfterSeconds));
+        return reply.code(429).send({ message: `登录尝试过于频繁，请 ${accountLimit.retryAfterSeconds} 秒后再试。` });
       }
 
       const result = login(payload.data.username, payload.data.password, payload.data.rememberSession ?? true);
@@ -74,7 +79,10 @@ export async function authRoutes(app: FastifyInstance) {
       }
     },
     async (request, reply) => {
+      // 退出登录时同步失效该会话名下的保险箱许可，避免许可在登出后继续有效。
+      const session = getSessionFromRequest(request);
       logout(request);
+      if (session) revokeVaultSessionsForSession(session.tokenHash);
       reply.header("Set-Cookie", clearSessionCookie());
       return { status: "ok" };
     }
@@ -107,9 +115,9 @@ export async function authRoutes(app: FastifyInstance) {
       }
     },
     async (request, reply) => {
-      const user = requireAuth(request, reply);
-      if (!user) {
-        return;
+      const session = getSessionFromRequest(request);
+      if (!session) {
+        return reply.code(401).send({ message: "请先登录" });
       }
 
       const payload = shared.updateCredentialsSchema.safeParse(request.body);
@@ -117,17 +125,39 @@ export async function authRoutes(app: FastifyInstance) {
         return reply.code(400).send({ message: "请输入有效的账号信息" });
       }
 
-      const result = updateCredentials(user.id, {
-        username: payload.data.username,
-        currentPassword: payload.data.currentPassword,
-        newPassword: payload.data.newPassword?.trim() || undefined
-      });
+      // 新密码不做裁剪：交给服务层按原文校验长度与强度，避免"只输入空格"被当成未改密。
+      const result = updateCredentials(
+        session.user.id,
+        {
+          username: payload.data.username,
+          currentPassword: payload.data.currentPassword,
+          newPassword: payload.data.newPassword || undefined
+        },
+        session.tokenHash
+      );
 
       if (result.status === "invalid_password") {
         return reply.code(400).send({ message: "当前密码不正确" });
       }
       if (result.status === "not_found") {
         return reply.code(404).send({ message: "用户不存在" });
+      }
+      if (result.status === "invalid_username") {
+        return reply.code(400).send({ message: "用户名至少 3 个字符" });
+      }
+      if (result.status === "password_required") {
+        return reply.code(400).send({ message: "首次使用请设置新密码", code: "PASSWORD_REQUIRED" });
+      }
+      if (result.status === "weak_password") {
+        return reply.code(400).send({ message: "新密码至少 8 位", code: "WEAK_PASSWORD" });
+      }
+      if (result.status === "same_password") {
+        return reply.code(400).send({ message: "新密码不能与当前密码或初始密码相同", code: "SAME_PASSWORD" });
+      }
+
+      if (result.passwordChanged) {
+        // 其余登录会话已被撤销，它们名下的保险箱许可也一并失效。
+        revokeVaultSessionsForUser(session.user.id, session.tokenHash);
       }
 
       return { user: result.user };

@@ -6,6 +6,7 @@ const KEY_BYTES = 32;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const VERIFIER_MESSAGE = "LINKA_VAULT_MASTER_KEY_VERIFIER";
+const UNLOCK_PROOF_MESSAGE = "LINKA_VAULT_UNLOCK_PROOF";
 
 export interface VaultCipher {
   encryptedPayload: string;
@@ -113,6 +114,20 @@ async function decryptBytes(key: CryptoKey, cipher: VaultCipher) {
 export async function createVaultVerifier(key: CryptoKey) {
   const cipher = await encryptBytes(key, new TextEncoder().encode(VERIFIER_MESSAGE));
   return `${cipher.iv}.${cipher.authTag}.${cipher.encryptedPayload}`;
+}
+
+/**
+ * 由主密码确定性派生解锁证明：HMAC-SHA256(主密钥原始字节, 固定文本) 的十六进制。
+ * 同一主密码与盐始终得到同一结果，服务端只保存它的 SHA-256 并用于比对，
+ * 这样解锁许可只能由真正持有主密码的一方获得，而主密码本身不出浏览器。
+ */
+export async function computeUnlockProof(masterPassword: string, saltHex: string): Promise<string> {
+  const subtle = requireSubtleCrypto();
+  const masterKey = await deriveRawKey(masterPassword, Uint8Array.from(hexToBytes(saltHex)), true);
+  const raw = new Uint8Array(await subtle.exportKey("raw", masterKey));
+  const hmacKey = await subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await subtle.sign("HMAC", hmacKey, new TextEncoder().encode(UNLOCK_PROOF_MESSAGE)));
+  return bytesToHex(signature);
 }
 
 export async function verifyVaultKey(key: CryptoKey, verifier: string) {

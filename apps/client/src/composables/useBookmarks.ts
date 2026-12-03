@@ -38,6 +38,8 @@ export function useBookmarks(options: UseBookmarksOptions = {}) {
   });
   const failedIconIds = ref<Set<string>>(new Set());
   const visibleBookmarks = computed(() => bookmarks.value);
+  // 列表请求版本号：只允许最新一次请求的结果写回，避免旧响应覆盖新结果。
+  let loadVersion = 0;
 
   function getFallbackIconText(bookmark: Bookmark) {
     return (bookmark.domain || bookmark.title || "?").slice(0, 1).toUpperCase();
@@ -63,8 +65,20 @@ export function useBookmarks(options: UseBookmarksOptions = {}) {
       }
     }
 
+    const version = ++loadVersion;
     const result = await listBookmarks(params);
+    if (version !== loadVersion) return;
     bookmarks.value = result.bookmarks;
+  }
+
+  /** 退出登录或登录失效时清空本地书签状态，并作废在途的列表请求。 */
+  function resetBookmarks() {
+    loadVersion++;
+    bookmarks.value = [];
+    searchInput.value = "";
+    showAddBookmarkModal.value = false;
+    settingsMessage.value = "";
+    editingBookmarkId.value = null;
   }
 
   async function addBookmark() {
@@ -81,7 +95,9 @@ export function useBookmarks(options: UseBookmarksOptions = {}) {
       urlInput.value = "";
       await loadBookmarks();
       options.onAssistantNotice?.(
-        result.status === "exists" ? "这个链接已经收藏过了。" : `已收藏「${result.bookmark.title}」，归类到「${result.bookmark.category}」。`
+        result.status === "exists"
+          ? "这个链接已经收藏过了。"
+          : `已收藏「${result.bookmark.title}」，归类到「${result.bookmark.category}」。`
       );
     } catch (error) {
       errorMessage.value = error instanceof Error ? error.message : "添加失败";
@@ -114,7 +130,8 @@ export function useBookmarks(options: UseBookmarksOptions = {}) {
       settingsBookmarkCategory.value = "";
       settingsBookmarkFaviconUrl.value = "";
       settingsBookmarkShowOnHome.value = false;
-      settingsMessage.value = result.status === "exists" ? "这个链接已经收藏过了。" : `已添加，并归类到「${result.bookmark.category}」。`;
+      settingsMessage.value =
+        result.status === "exists" ? "这个链接已经收藏过了。" : `已添加，并归类到「${result.bookmark.category}」。`;
       await loadBookmarks();
       if (result.status !== "exists") {
         showAddBookmarkModal.value = false;
@@ -138,13 +155,10 @@ export function useBookmarks(options: UseBookmarksOptions = {}) {
 
   async function removeBookmark(bookmark: Bookmark) {
     try {
-      console.log('Removing bookmark:', bookmark.id);
       await deleteBookmark(bookmark.id);
-      console.log('Bookmark deleted from server, reloading...');
       await loadBookmarks();
     } catch (e: any) {
-      console.error('Failed to remove bookmark:', e);
-      window.alert('删除失败: ' + (e.message || '未知错误'));
+      errorMessage.value = "删除失败: " + (e.message || "未知错误");
     }
   }
 
@@ -215,6 +229,7 @@ export function useBookmarks(options: UseBookmarksOptions = {}) {
     getFallbackIconText,
     markIconFailed,
     loadBookmarks,
+    resetBookmarks,
     addBookmark,
     addBookmarkFromSettings,
     togglePinned,
