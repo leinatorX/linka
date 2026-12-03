@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  computeUnlockProof,
   createVaultVerifier,
   decryptPayload,
   deriveLegacyRawKey,
@@ -57,5 +58,27 @@ describe("vaultCrypto 历史兼容与迁移加解密", () => {
 
     const unwrappedKey = await unwrapDataKey(wrapped, masterKey);
     expect(await decryptPayload(legacyRecord.cipher, unwrappedKey)).toEqual(secretPayload);
+  });
+
+  it("解锁证明应符合服务端约定：PBKDF2 派生主密钥后对固定文本做 HMAC-SHA256", async () => {
+    const masterPassword = "unlock-proof-spec-password";
+    const saltHex = "00112233445566778899aabbccddeeff";
+
+    const proof = await computeUnlockProof(masterPassword, saltHex);
+
+    // 期望值用 Node 内置 crypto 按约定独立计算，不经过被测的 WebCrypto 代码路径。
+    // 约定：主密钥 = PBKDF2-SHA256(密码, hex 解码后的盐, 10 万轮, 32 字节)；
+    //       证明   = HMAC-SHA256(主密钥原始字节, "LINKA_VAULT_UNLOCK_PROOF") 的十六进制。
+    const masterKeyRaw = crypto.pbkdf2Sync(masterPassword, Buffer.from(saltHex, "hex"), 100_000, 32, "sha256");
+    const expected = crypto.createHmac("sha256", masterKeyRaw).update("LINKA_VAULT_UNLOCK_PROOF").digest("hex");
+
+    expect(proof).toBe(expected);
+    // 服务端只保存证明的 SHA-256 摘要，这里是两侧对接的唯一约定。
+    expect(crypto.createHash("sha256").update(proof, "utf8").digest("hex")).toHaveLength(64);
+
+    // 同一密码与盐必须稳定可复现，不同密码必须得到不同证明。
+    expect(await computeUnlockProof(masterPassword, saltHex)).toBe(proof);
+    expect(await computeUnlockProof("wrong-password", saltHex)).not.toBe(proof);
+    expect(await computeUnlockProof(masterPassword, "ff".repeat(16))).not.toBe(proof);
   });
 });
